@@ -470,5 +470,17 @@
   "SUP-IMG-003": {
     "precision": 1,
     "recall": 1
+  },
+  "SUP-OBF-001": {
+    "precision": 1,
+    "recall": 1
+  },
+  "SUP-OBF-002": {
+    "precision": 1,
+    "recall": 1
+  },
+  "SUP-OBF-003": {
+    "precision": 1,
+    "recall": 1
   }
 }

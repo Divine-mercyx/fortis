@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+
+import { BUILD_CONFIG, HIDDEN_CODE_RULES, readable } from '../src/rules/hidden-code';
+import { emptyContext, type SourceFile } from '../src/rules/types';
+
+// Markers are assembled here so a scan of this repository doesn't flag its own tests.
+const TAG = ['global', "o='1-jp-439'"].join('.');
+const SHUFFLE = ['_$', '473d'].join('_');
+const file = (path: string, text: string): SourceFile => ({ path, text, lines: text.split(/\r?\n/) });
+const flagged = (path: string, text: string) =>
+  HIDDEN_CODE_RULES.filter((r) => r.appliesTo.test(path)).flatMap((r) => r.run(file(path, text), emptyContext()).map((d) => `${d.ruleId}:${d.line}`));
+
+describe('hidden code in config files', () => {
+  it('catches the loader appended to app.config.js after thousands of blanks, with all three rules', () => {
+    const line = `};${' '.repeat(2000)}${TAG};var ${SHUFFLE}=(function(n,d){var f=n.length;return f})('x',1);${'z'.repeat(5000)}`;
+    expect(flagged('app.config.js', `module.exports = {\n  name: 'app',\n${line}\n`).sort()).toEqual(['SUP-OBF-001:3', 'SUP-OBF-002:3', 'SUP-OBF-003:3']);
+  });
+
+  it('still catches it when the campaign tag changes, because the blanks and the long line give it away', () => {
+    const line = `};${' '.repeat(500)}var q=require;q('fs');var a=1;${'y'.repeat(1200)}`;
+    expect(flagged('metro.config.js', `${line}\n`).sort()).toEqual(['SUP-OBF-002:1', 'SUP-OBF-003:1']);
+  });
+
+  it('is not switched off by a fortis-ignore comment on the line, because the attacker writes that line', () => {
+    const line = `};${' '.repeat(300)}${TAG}; // fortis-ignore`;
+    expect(flagged('app.config.js', `${line}\n`)).toContain('SUP-OBF-001:1');
+    expect(flagged('src/a.js', `x();${' '.repeat(150)}doSomethingElse();doAnotherThing(); // fortis-ignore\n`)).toEqual(['SUP-OBF-002:1']);
+  });
+
+  it('catches code below hundreds of empty lines', () => {
+    expect(flagged('src/a.js', `a();\n${'\n'.repeat(250)}require('child_process').exec('x');\n`)).toEqual(['SUP-OBF-002:252']);
+    expect(flagged('src/a.js', `a();\n${'\n'.repeat(150)}b();\n`)).toEqual([]);
+  });
+
+  it('flags eval, new Function and network modules in build configs, and leaves plain configs alone', () => {
+    expect(flagged('webpack.config.js', "module.exports = { plugins: [eval('x')] };\n")).toEqual(['SUP-OBF-003:1']);
+    expect(flagged('babel.config.js', "const https = require('https');\n")).toEqual(['SUP-OBF-003:1']);
+    expect(flagged('vite.config.ts', "const t = await import('node:net');\n")).toEqual(['SUP-OBF-003:1']);
+    expect(flagged('app.config.js', "const { execSync } = require('child_process');\nmodule.exports = { extra: { sha: execSync('git rev-parse HEAD').toString() } };\n")).toEqual([]);
+    expect(flagged('metro.config.js', "const { getDefaultConfig } = require('expo/metro-config');\nmodule.exports = getDefaultConfig(__dirname);\n")).toEqual([]);
+  });
+
+  it('leaves legitimate code alone: indentation, aligned comments, wallet RPC addresses, ordinary globals', () => {
+    expect(flagged('src/a.js', `${' '.repeat(300)}const indented = 1;\nfoo();${' '.repeat(120)}// short\n`)).toEqual([]);
+    expect(flagged('src/rpc.js', "const RPC = 'https://bsc-dataseed.binance.org';\nexport const p = new JsonRpcProvider(RPC);\n")).toEqual([]);
+    expect(flagged('src/a.js', "global.count = 5;\nglobalThis.x = '1-jp-439';\n")).toEqual([]);
+  });
+
+  it('applies to the build configs people use, in any folder', () => {
+    for (const p of ['app.config.js', 'apps/web/next.config.mjs', 'metro.config.cjs', 'vite.config.ts', '.eslintrc.js', 'gulpfile.js', 'sample/webpack.config.js']) expect(BUILD_CONFIG.test(p), p).toBe(true);
+    for (const p of ['src/config.js', 'config.json', 'app.js', 'src/appconfig.js']) expect(BUILD_CONFIG.test(p), p).toBe(false);
+  });
+
+  it('never puts a 10,000-character line into a report', () => {
+    const text = readable(`};${' '.repeat(2000)}${'x'.repeat(8000)}`);
+    expect(text.length).toBeLessThan(260);
+    expect(text).toContain('⟨2000 blanks⟩');
+    expect(text).toContain('10002 characters');
+  });
+});
