@@ -81,6 +81,15 @@ const FAKES: Record<string, string> = {
   LOADER_TAG2: ['global', "r='3-us-77'"].join('.'),
   SHUFFLE_FN: ['_$', '473d'].join('_'),
   SHUFFLE_FN2: ['_$', 'a91f'].join('_'),
+  G_BANG: ["global['!']", "'4-1928'"].join('='),
+  G_V: ["global['_V']", "'A4-1928'"].join('='),
+  G_A10: ["global['_V']", "'A10-010'"].join('='),
+  G_ST: ["global['_V']", "'8-st59'"].join('='),
+  G_NUM: ["global['!']", "'8-270-2'"].join('='),
+  G_REQ: ["global['r']", 'require'].join('='),
+  G_MOD: ["global['m']", 'module'].join('='),
+  SIG1: ['rmcej', 'otb', ''].join('%'),
+  SIG2: ['Cot', '3t=shtP'].join('%'),
 };
 
 // Encoded values (base64 in config, Kubernetes Secret data), from the fakes above.

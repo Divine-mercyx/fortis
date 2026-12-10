@@ -181,7 +181,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
     pack: 'dependencies',
     title: 'Code hidden after a long run of blanks',
     severity: 'high',
-    summary: 'A line has code, then 100 or more spaces or tabs, then more code, or real code starts after 200 or more empty lines. The extra code sits off-screen in an editor and is easy to miss in a pull request diff, which is how obfuscated payloads are slipped into config files. Plain indentation and aligned trailing comments do not trigger it. This rule does not honour fortis-ignore.',
+    summary: 'A line has code, then 50 or more spaces or tabs, then more code, or real code starts after 200 or more empty lines. The extra code sits off-screen in an editor and is easy to miss in a pull request diff, which is how obfuscated payloads are slipped into config files. Plain indentation and aligned trailing comments do not trigger it. This rule does not honour fortis-ignore.',
     fix: 'Open the file with word-wrap on, or print the flagged line with its blanks collapsed, and read what comes after the blanks. If you did not write it, treat it as an attack: restore the file from a good commit and find how it got in.',
   },
   {
@@ -205,7 +205,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
     pack: 'dependencies',
     title: 'File that runs code when a folder is opened or a package is installed',
     severity: 'high',
-    summary: 'A .vscode/tasks.json task set to run when the folder opens (high when it also downloads or decodes and runs something, medium on its own), a binding.gyp that runs a download or encoded command during npm install, or the dropper scripts left by the PolinRider worm (temp_auto_push.bat, and a config.bat that pushes or downloads). Fake job-interview repositories use these to run malware the moment a developer opens the project.',
+    summary: 'A .vscode/tasks.json task set to run when the folder opens (high when it also downloads or decodes and runs something, medium on its own), a binding.gyp that runs a download or encoded command during npm install, a tasks.json that runs a font file with node, a settings.json that allows automatic tasks, a package.json script that starts with node init followed by &&, a .gitignore that hides the helper files of the worm, or the dropper scripts left by the PolinRider worm (temp_auto_push.bat, temp_interactive_push.bat, and a config.bat that pushes or downloads). Fake job-interview repositories use these to run malware the moment a developer opens the project.',
     fix: 'Read what the file runs and remove it unless a teammate can say why it is there. Keep VS Code from running tasks automatically (task.allowAutomaticTasks: off), and check which account added the file.',
   },
   {

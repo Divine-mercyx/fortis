@@ -7,10 +7,12 @@ import { JS_TS } from './types';
  * decrypts the payload and runs it with eval whenever the file is loaded, which is on every `expo start`,
  * `expo export`, CI build and developer laptop).
  *
- * Three layers, so a changed marker doesn't switch the check off:
- *   SUP-OBF-001  the known loader's own markers
+ * Five layers, so a changed marker doesn't switch the check off:
+ *   SUP-OBF-001  the known loader's markers (campaign tags, shuffle function, global require/module hooks, known signatures)
  *   SUP-OBF-002  code placed off-screen after a long run of blanks (the trick that hides it in a diff and an editor)
  *   SUP-OBF-003  build configs that stop being plain data: a very long line, eval, or a network module
+ *   SUP-OBF-004  invisible Unicode (zero-width, tag and variation-selector runs, bidi controls) that hides code
+ *   SUP-OBF-005  files that run code on folder open or install, and the worm's dropper scripts
  *
  * None of these honour `fortis-ignore`. The line being judged is the line an attacker writes, so a comment on it
  * can't be allowed to switch the check off. Exclude a reviewed file in .fortis.json instead.
@@ -47,11 +49,17 @@ const REMOVE =
 
 /* ----------------------------------------------------------- SUP-OBF-001: the loader's markers */
 
-/** A campaign tag stored on `global`: digits, letters, digits, such as 7-xx-123. */
-const LOADER_TAG = /\bglobal(?:\.\w+|\[\s*['"]\w+['"]\s*\])\s*=\s*(['"])\d{1,4}-[a-z]{2,4}-\d{1,4}\1/;
+/** The per-injection tag: digits, letters, digits in several shapes (7-xx-123, 4-1928, A4-1928, A10-010, 8-st59, 8-270-2). */
+const TAG = String.raw`['"][A-Za-z]{0,2}\d{1,3}-(?:[a-z]{1,4}\d{0,4}|\d{1,4})(?:-\d{1,4})?['"]`;
+/** A campaign tag stored on `global` under a one to three character name: a short letter-and-digit prefix, a dash, then digits or a short code. */
+const LOADER_TAG = new RegExp(String.raw`\bglobal(?:\.\w{1,3}|\[\s*['"][^'"]{1,3}['"]\s*\])\s*=\s*${TAG}`);
+/** The loader keeps `require` and `module` on global so the decrypted payload can use them (two assignments to short global names). */
+const GLOBAL_REQUIRE = /\bglobal(?:\.[rm]|\[\s*['"][rm]['"]\s*\])\s*=\s*(?:require|module)\b/;
 /** The name of the string-shuffling function the obfuscator emits: an underscore, a dollar sign, an underscore and four hex digits. */
 const SHUFFLE_FN = /\b_\$_[0-9a-f]{4}\b/;
-/** Public blockchain endpoints the loader reads its instructions from. Only meaningful next to an eval. */
+/** Literal signatures published for the two variants. Written with escapes so this file doesn't match itself. */
+const KNOWN_SIGNATURE = /rmcej\x25otb\x25|Cot\x253t=shtP/;
+/** Public blockchain endpoints the loader reads its instructions from. Only meaningful next to an eval. These are legitimate services, so never flag one alone. */
 const CHAIN_HOST = /(?:bsc-dataseed|publicnode\.com|blastapi\.io|drpc\.org|mevblocker\.io|trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|api\.mainnet-beta\.solana\.com)/i;
 const EVAL = /\beval\s*\(|\bnew\s+Function\s*\(/;
 
@@ -65,7 +73,7 @@ export const loaderMarkerRule: FileRule = {
     for (let i = 0; i < file.lines.length && out.length < MAX_PER_FILE; i++) {
       const text = file.lines[i]!;
       if (text.length < 20) continue;
-      if (LOADER_TAG.test(text) || SHUFFLE_FN.test(text) || (CHAIN_HOST.test(text) && EVAL.test(text))) {
+      if (LOADER_TAG.test(text) || GLOBAL_REQUIRE.test(text) || SHUFFLE_FN.test(text) || KNOWN_SIGNATURE.test(text) || (CHAIN_HOST.test(text) && EVAL.test(text))) {
         out.push(hit(file, i + 1, 'SUP-OBF-001', 'critical', 'Obfuscated loader that downloads code from a blockchain and runs it', REMOVE));
       }
     }
@@ -75,8 +83,8 @@ export const loaderMarkerRule: FileRule = {
 
 /* ------------------------------------------------- SUP-OBF-002: code hidden after a wall of blanks */
 
-/** Something, 100 or more blanks, then more code on the same line. Plain indentation doesn't match: it has nothing before it. */
-const BLANK_RUN = /\S([ \t  - 　]{100,})(?=\S)/;
+/** Something, 50 or more blanks, then more code on the same line (published detections use 50; observed samples have 280 or more). Plain indentation doesn't match: it has nothing before it. */
+const BLANK_RUN = /\S([ \t  - 　]{50,})(?=\S)/;
 const MIN_HIDDEN = 40;
 /** Blank lines in a row before code. Generated files don't do this; a hand-hidden payload does. */
 const BLANK_LINES = 200;
@@ -98,7 +106,9 @@ export const hiddenAfterBlanksRule: FileRule = {
       const afterWall = blanks >= BLANK_LINES;
       blanks = 0;
       const m = BLANK_RUN.exec(text);
-      const hiddenOnLine = m !== null && text.slice(m.index + m[0].length).trim().length >= MIN_HIDDEN;
+      // What follows `//` is a comment to the end of the line, so it can't run: an aligned comment is fine.
+      const after = m === null ? '' : text.slice(m.index + m[0].length).trim();
+      const hiddenOnLine = m !== null && after.length >= MIN_HIDDEN && !after.startsWith('//');
       if (afterWall || hiddenOnLine) {
         out.push(
           hit(file, i + 1, 'SUP-OBF-002', 'high', afterWall ? 'Code placed below hundreds of empty lines, out of sight' : 'Code hidden after a long run of blanks on one line', REMOVE),
@@ -167,7 +177,7 @@ export const invisibleCodeRule: FileRule = {
 
 /* ------------------------------------------- SUP-OBF-005: files that run code when a folder is opened or a package installed */
 
-export const AUTORUN_FILE = /(?:^|\/)(?:\.vscode\/tasks\.json|binding\.gyp|temp_auto_push\.bat|config\.bat)$/i;
+export const AUTORUN_FILE = /(?:^|\/)(?:\.vscode\/(?:tasks|settings)\.json|binding\.gyp|temp_auto_push\.bat|temp_interactive_push\.bat|config\.bat|package\.json|\.gitignore)$/i;
 const FETCH_AND_RUN = /\b(?:curl|wget|Invoke-WebRequest|iwr|powershell|certutil|bitsadmin)\b|\bnode\s+-e\b|\bbase64\s+(?:-d|--decode)\b|\|\s*(?:ba)?sh\b|\beval\b|\bmshta\b/i;
 
 /** SUP-OBF-005: a VS Code task that runs when the folder opens, a binding.gyp that downloads at install, or the dropper scripts the worm leaves. */
@@ -179,16 +189,23 @@ export const autorunRule: FileRule = {
     const out: Detection[] = [];
     const name = file.path.toLowerCase();
     const note = 'Open the file, read what it runs, and remove it unless a teammate can say why it is there. Check which account added it.';
-    if (/temp_auto_push\.bat$/.test(name)) {
-      return [hit(file, 1, 'SUP-OBF-005', 'high', 'temp_auto_push.bat: the script the PolinRider worm leaves to push its injected commits', note)];
+    if (/temp_(?:auto|interactive)_push\.bat$/.test(name)) {
+      return [hit(file, 1, 'SUP-OBF-005', 'high', 'A push script of the kind the PolinRider worm leaves to force-push its injected commits', note)];
     }
     for (let i = 0; i < file.lines.length && out.length < MAX_PER_FILE; i++) {
       const text = file.lines[i]!;
       if (/tasks\.json$/.test(name)) {
+        if (/\bnode\s+\S*\.(?:ttf|woff2?|otf|eot)\b/i.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'high', 'VS Code task runs a font file with node: the PolinRider launcher', note));
         if (/["']runOn["']\s*:\s*["']folderOpen["']/.test(text)) {
           const nearby = file.lines.slice(Math.max(0, i - 12), i + 13).join('\n');
           out.push(hit(file, i + 1, 'SUP-OBF-005', FETCH_AND_RUN.test(nearby) ? 'high' : 'medium', FETCH_AND_RUN.test(nearby) ? 'VS Code task runs a download-and-run command as soon as the folder is opened' : 'VS Code task runs automatically when the folder is opened', note));
         }
+      } else if (/settings\.json$/.test(name)) {
+        if (/["']task\.allowAutomaticTasks["']\s*:\s*(?:true|["']on["'])/.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'high', 'VS Code is set to run tasks automatically, which lets a project run code the moment it is opened', note));
+      } else if (/package\.json$/.test(name)) {
+        if (/["'](?:build|start|dev|prepare|prebuild|postinstall|install|test)["']\s*:\s*["']node\s+(?:init|api\.js|\S*\.(?:ttf|woff2?))\s*&&/.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'high', 'An npm script runs an unknown file before the real command: how the PolinRider worm starts', note));
+      } else if (/\.gitignore$/.test(name)) {
+        if (/^\s*\/?(?:config\.bat|temp_auto_push\.bat|temp_interactive_push\.bat|branch_structure\.json)\s*(?:#.*)?$/i.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'medium', 'The .gitignore hides a file the PolinRider worm uses', note));
       } else if (/binding\.gyp$/.test(name)) {
         if (/<!@?\(/.test(text) && (FETCH_AND_RUN.test(text) || text.length > 500)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'high', 'binding.gyp runs a download or encoded command at install time', note));
       } else if (/config\.bat$/.test(name)) {

@@ -77,4 +77,27 @@ describe('hidden code in config files', () => {
     expect(flagged('config.bat', '@echo off\ngit push --force origin main\n')).toEqual(['SUP-OBF-005:2']);
     expect(flagged('config.bat', '@echo off\nset A=1\n')).toEqual([]);
   });
+
+  it('recognises the other published campaign tags and the global require/module hooks, not ordinary globals', () => {
+    for (const t of [["global['!']", "'4-1928'"], ["global['_V']", "'A4-1928'"], ["global['_V']", "'8-st59'"], ["global['!']", "'8-270-2'"], ["global['r']", 'require'], ["global['m']", 'module']]) {
+      expect(flagged('webpack.config.js', `${t.join("=")}; var a = 1;\n`), t.join('=')).toContain('SUP-OBF-001:1');
+    }
+    expect(flagged('src/a.js', "global['x'] = 'hello world';\nglobal.o = renderer;\nglobal['m'] = createModule();\n")).toEqual([]);
+  });
+
+  it('flags 50 blanks before more code, but not 49, and not an aligned trailing comment', () => {
+    expect(flagged('src/a.js', `a();${' '.repeat(50)}doSomething();doSomething();doSomething();\n`)).toEqual(['SUP-OBF-002:1']);
+    expect(flagged('src/a.js', `a();${' '.repeat(49)}doSomething();doSomething();doSomething();\n`)).toEqual([]);
+    expect(flagged('src/a.js', `const A = 1;${' '.repeat(70)}// a long aligned comment that is more than forty characters of English\n`)).toEqual([]);
+  });
+
+  it('catches the folder-open task that runs a font file, automatic tasks, node init scripts, and hidden dropper names', () => {
+    expect(flagged('.vscode/tasks.json', '{ "command": "node ./public/fonts/fa-solid-400.woff2" }\n')).toEqual(['SUP-OBF-005:1']);
+    expect(flagged('.vscode/settings.json', '{ "task.allowAutomaticTasks": "on" }\n')).toEqual(['SUP-OBF-005:1']);
+    expect(flagged('.vscode/settings.json', '{ "task.allowAutomaticTasks": "off" }\n')).toEqual([]);
+    expect(flagged('package.json', '{ "scripts": { "build": "node init && vite build" } }\n')).toEqual(['SUP-OBF-005:1']);
+    expect(flagged('package.json', '{ "scripts": { "build": "node scripts/build.js && vite build" } }\n')).toEqual([]);
+    expect(flagged('.gitignore', 'dist\nconfig.bat\n')).toEqual(['SUP-OBF-005:2']);
+    expect(flagged('.gitignore', 'dist\n.env\n')).toEqual([]);
+  });
 });

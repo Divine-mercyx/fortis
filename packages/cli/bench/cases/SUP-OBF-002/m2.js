@@ -1,1 +1,1 @@
-foo();                                                                                                   doSomething(); doSomething(); doSomething(); doSomething();
+foo();                                                 doSomething(); doSomething(); doSomething(); doSomething();
