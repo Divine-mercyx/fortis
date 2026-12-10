@@ -209,6 +209,14 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
     fix: 'Read what the file runs and remove it unless a teammate can say why it is there. Keep VS Code from running tasks automatically (task.allowAutomaticTasks: off), and check which account added the file.',
   },
   {
+    id: 'SUP-OBF-006',
+    pack: 'dependencies',
+    title: 'Font file that is really a script',
+    severity: 'high',
+    summary: 'A file named like a font (.ttf, .otf, .woff, .woff2, .eot) is plain text. Real fonts are binary, so a text one is a script in disguise: the PolinRider worm hides its payload under a font name and starts it with node ./public/fonts/fa-solid-400.ttf from a VS Code task. It is critical when the text also has a loader marker, an eval or a require call. This rule does not honour fortis-ignore.',
+    fix: 'Do not open or run the file. Delete it, look for the task, script or import that starts it, and check which account added it.',
+  },
+  {
     id: 'FX-RATE-001',
     pack: 'fintech',
     title: 'Login, OTP or PIN route without a rate limit',

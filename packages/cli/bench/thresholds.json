@@ -490,5 +490,9 @@
   "SUP-OBF-005": {
     "precision": 1,
     "recall": 1
+  },
+  "SUP-OBF-006": {
+    "precision": 1,
+    "recall": 1
   }
 }

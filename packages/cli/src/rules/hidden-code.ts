@@ -7,12 +7,13 @@ import { JS_TS } from './types';
  * decrypts the payload and runs it with eval whenever the file is loaded, which is on every `expo start`,
  * `expo export`, CI build and developer laptop).
  *
- * Five layers, so a changed marker doesn't switch the check off:
+ * Six layers, so a changed marker doesn't switch the check off:
  *   SUP-OBF-001  the known loader's markers (campaign tags, shuffle function, global require/module hooks, known signatures)
  *   SUP-OBF-002  code placed off-screen after a long run of blanks (the trick that hides it in a diff and an editor)
  *   SUP-OBF-003  build configs that stop being plain data: a very long line, eval, or a network module
  *   SUP-OBF-004  invisible Unicode (zero-width, tag and variation-selector runs, bidi controls) that hides code
  *   SUP-OBF-005  files that run code on folder open or install, and the worm's dropper scripts
+ *   SUP-OBF-006  a "font" file that is really plain text (the worm's payload carrier)
  *
  * None of these honour `fortis-ignore`. The line being judged is the line an attacker writes, so a comment on it
  * can't be allowed to switch the check off. Exclude a reviewed file in .fortis.json instead.
@@ -216,4 +217,33 @@ export const autorunRule: FileRule = {
   },
 };
 
-export const HIDDEN_CODE_RULES: FileRule[] = [loaderMarkerRule, hiddenAfterBlanksRule, buildConfigRule, invisibleCodeRule, autorunRule];
+/* ------------------------------------------------- SUP-OBF-006: a font file that is really a script */
+
+const FONT_FILE = /\.(?:woff2?|ttf|otf|eot)$/i;
+
+/**
+ * SUP-OBF-006: a file named like a font whose bytes are plain text. Real fonts are binary, and the scanner only reads text, so anything
+ * that reaches this rule is text. The worm hides its payload under a font name and starts it with `node ./public/fonts/fa-solid-400.ttf`.
+ */
+export const fakeFontRule: FileRule = {
+  id: 'SUP-OBF-006',
+  pack: 'dependencies',
+  appliesTo: FONT_FILE,
+  run(file) {
+    const first = file.lines.findIndex((l) => l.trim() !== '');
+    if (first < 0) return [];
+    const marked = file.lines.some((l) => LOADER_TAG.test(l) || GLOBAL_REQUIRE.test(l) || SHUFFLE_FN.test(l) || KNOWN_SIGNATURE.test(l) || EVAL.test(l) || /\brequire\s*\(/.test(l));
+    return [
+      hit(
+        file,
+        first + 1,
+        'SUP-OBF-006',
+        marked ? 'critical' : 'high',
+        marked ? 'A font file that is a script with a loader inside' : 'A font file that is plain text, not a font',
+        REMOVE,
+      ),
+    ];
+  },
+};
+
+export const HIDDEN_CODE_RULES: FileRule[] = [loaderMarkerRule, hiddenAfterBlanksRule, buildConfigRule, invisibleCodeRule, autorunRule, fakeFontRule];

@@ -1,4 +1,10 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+
+import { loadFiles } from '../src/files';
 
 import { BUILD_CONFIG, HIDDEN_CODE_RULES, readable } from '../src/rules/hidden-code';
 import { emptyContext, type SourceFile } from '../src/rules/types';
@@ -99,5 +105,25 @@ describe('hidden code in config files', () => {
     expect(flagged('package.json', '{ "scripts": { "build": "node scripts/build.js && vite build" } }\n')).toEqual([]);
     expect(flagged('.gitignore', 'dist\nconfig.bat\n')).toEqual(['SUP-OBF-005:2']);
     expect(flagged('.gitignore', 'dist\n.env\n')).toEqual([]);
+  });
+
+  it('reports a font that is plain text, and lets a real binary font through unread', () => {
+    expect(flagged('public/fonts/fa-solid-400.ttf', 'module.exports = {};\n')).toEqual(['SUP-OBF-006:1']);
+    expect(flagged('public/fonts/fa-solid-400.woff2', '\n\nvar a = 1;\n')).toEqual(['SUP-OBF-006:3']);
+    expect(flagged('public/fonts/empty.ttf', '\n  \n')).toEqual([]);
+    const sev = (text: string) => HIDDEN_CODE_RULES.find((r) => r.id === 'SUP-OBF-006')!.run(file('a.ttf', text), emptyContext())[0]!.severity;
+    expect(sev("var a = require('fs');")).toBe('critical');
+    expect(sev('hello world')).toBe('high');
+
+    const dir = mkdtempSync(join(tmpdir(), 'fortis-font-'));
+    try {
+      mkdirSync(join(dir, 'fonts'));
+      writeFileSync(join(dir, 'fonts', 'real.ttf'), Buffer.from([0, 1, 0, 0, 0, 12, 0, 128, 0, 3, 0, 32]));
+      writeFileSync(join(dir, 'fonts', 'fake.ttf'), "eval('x');\n");
+      const loaded = loadFiles(dir, ['fonts/real.ttf', 'fonts/fake.ttf']).map((f) => f.path);
+      expect(loaded).toEqual(['fonts/fake.ttf']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
