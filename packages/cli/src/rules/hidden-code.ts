@@ -18,9 +18,16 @@ import { JS_TS } from './types';
 
 const MAX_PER_FILE = 5;
 
-/** The line, readable: runs of blanks become "⟨N blanks⟩" and anything long is cut, so a 10,000-character line never reaches a report. */
+/** Characters that draw nothing: zero-width, bidi controls, and the variation-selector blocks used to smuggle code. */
+const INVISIBLE_CLASS = '\\u200b-\\u200d\\u2060\\ufeff\\u180e\\u202a-\\u202e\\u2066-\\u2069\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}';
+const INVISIBLE_RUN = new RegExp(`[${INVISIBLE_CLASS}]+`, 'gu');
+
+/** The line, readable: invisible characters and runs of blanks become "⟨…⟩" notes, and anything long is cut, so a 10,000-character line never reaches a report. */
 export function readable(line: string): string {
-  const text = line.trim().replace(/[ \t  - 　]{3,}/g, (m) => ` ⟨${m.length} blanks⟩ `);
+  const text = line
+    .trim()
+    .replace(INVISIBLE_RUN, (m) => (m.length === 1 ? `⟨U+${m.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩` : `⟨${[...m].length} invisible characters⟩`))
+    .replace(/[ \t\u00a0\u2000-\u200a\u3000]{3,}/g, (m) => ` ⟨${m.length} blanks⟩ `);
   return text.length > 200 ? `${text.slice(0, 160)} … (${line.length} characters in all)` : text;
 }
 
@@ -130,4 +137,66 @@ export const buildConfigRule: FileRule = {
   },
 };
 
-export const HIDDEN_CODE_RULES: FileRule[] = [loaderMarkerRule, hiddenAfterBlanksRule, buildConfigRule];
+
+/* ------------------------------------------- SUP-OBF-004: code smuggled in invisible characters */
+
+/** Embeddings and overrides: they reorder how code is displayed (Trojan Source). Almost never legitimate in code. */
+const BIDI_OVERRIDE = /[\u202a-\u202e]/u;
+/** Isolates: used by some right-to-left text, so only a medium finding. */
+const BIDI_ISOLATE = /[\u2066-\u2069]/u;
+/** Three or more zero-width characters or Unicode tag / variation-selector characters in a row: the way an invisible payload is stored (GlassWorm). A single ZWJ in an emoji is fine. */
+const INVISIBLE_PAYLOAD = /[\u200b-\u200d\u2060\ufeff\u180e\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]{3,}/u;
+
+/** SUP-OBF-004: bidi controls and invisible character runs in JavaScript or TypeScript. */
+export const invisibleCodeRule: FileRule = {
+  id: 'SUP-OBF-004',
+  pack: 'dependencies',
+  appliesTo: JS_TS,
+  run(file) {
+    const out: Detection[] = [];
+    for (let i = 0; i < file.lines.length && out.length < MAX_PER_FILE; i++) {
+      const text = file.lines[i]!;
+      if (text.length < 3) continue;
+      if (INVISIBLE_PAYLOAD.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-004', 'high', 'A run of invisible characters, a way to store code that cannot be seen', REMOVE));
+      else if (BIDI_OVERRIDE.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-004', 'high', 'Text-direction override in code: what is displayed is not what runs'));
+      else if (BIDI_ISOLATE.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-004', 'medium', 'Text-direction control in code: what is displayed may not be what runs'));
+    }
+    return out;
+  },
+};
+
+/* ------------------------------------------- SUP-OBF-005: files that run code when a folder is opened or a package installed */
+
+export const AUTORUN_FILE = /(?:^|\/)(?:\.vscode\/tasks\.json|binding\.gyp|temp_auto_push\.bat|config\.bat)$/i;
+const FETCH_AND_RUN = /\b(?:curl|wget|Invoke-WebRequest|iwr|powershell|certutil|bitsadmin)\b|\bnode\s+-e\b|\bbase64\s+(?:-d|--decode)\b|\|\s*(?:ba)?sh\b|\beval\b|\bmshta\b/i;
+
+/** SUP-OBF-005: a VS Code task that runs when the folder opens, a binding.gyp that downloads at install, or the dropper scripts the worm leaves. */
+export const autorunRule: FileRule = {
+  id: 'SUP-OBF-005',
+  pack: 'dependencies',
+  appliesTo: AUTORUN_FILE,
+  run(file) {
+    const out: Detection[] = [];
+    const name = file.path.toLowerCase();
+    const note = 'Open the file, read what it runs, and remove it unless a teammate can say why it is there. Check which account added it.';
+    if (/temp_auto_push\.bat$/.test(name)) {
+      return [hit(file, 1, 'SUP-OBF-005', 'high', 'temp_auto_push.bat: the script the PolinRider worm leaves to push its injected commits', note)];
+    }
+    for (let i = 0; i < file.lines.length && out.length < MAX_PER_FILE; i++) {
+      const text = file.lines[i]!;
+      if (/tasks\.json$/.test(name)) {
+        if (/["']runOn["']\s*:\s*["']folderOpen["']/.test(text)) {
+          const nearby = file.lines.slice(Math.max(0, i - 12), i + 13).join('\n');
+          out.push(hit(file, i + 1, 'SUP-OBF-005', FETCH_AND_RUN.test(nearby) ? 'high' : 'medium', FETCH_AND_RUN.test(nearby) ? 'VS Code task runs a download-and-run command as soon as the folder is opened' : 'VS Code task runs automatically when the folder is opened', note));
+        }
+      } else if (/binding\.gyp$/.test(name)) {
+        if (/<!@?\(/.test(text) && (FETCH_AND_RUN.test(text) || text.length > 500)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'high', 'binding.gyp runs a download or encoded command at install time', note));
+      } else if (/config\.bat$/.test(name)) {
+        if (/\bgit\s+push\b|\bgit\s+commit\b[^\n]*--amend|--force\b|\bcurl\b|\bwget\b|\bpowershell\b/i.test(text)) out.push(hit(file, i + 1, 'SUP-OBF-005', 'high', 'config.bat pushes or downloads: the shape of the PolinRider worm dropper', note));
+      }
+    }
+    return out;
+  },
+};
+
+export const HIDDEN_CODE_RULES: FileRule[] = [loaderMarkerRule, hiddenAfterBlanksRule, buildConfigRule, invisibleCodeRule, autorunRule];

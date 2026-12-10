@@ -193,6 +193,22 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
     fix: 'Keep build configs short and plain. Remove the dynamic code, or move what it does into a reviewed script. If a long line is genuinely needed, split it.',
   },
   {
+    id: 'SUP-OBF-004',
+    pack: 'dependencies',
+    title: 'Code hidden in invisible characters',
+    severity: 'high',
+    summary: 'A JavaScript or TypeScript file has a run of three or more zero-width or Unicode tag and variation-selector characters, or a text-direction override. Invisible runs are how the GlassWorm worm stores a payload that no editor, diff or code review shows, yet the interpreter runs; direction overrides (Trojan Source) make the displayed code differ from the code that runs. A single zero-width joiner inside an emoji is not flagged. This rule does not honour fortis-ignore.',
+    fix: 'Print the line with its invisible characters made visible (this report shows them as U+XXXX) and delete them. If you did not add them, treat the file as tampered with: restore it from a good commit and find which account pushed it.',
+  },
+  {
+    id: 'SUP-OBF-005',
+    pack: 'dependencies',
+    title: 'File that runs code when a folder is opened or a package is installed',
+    severity: 'high',
+    summary: 'A .vscode/tasks.json task set to run when the folder opens (high when it also downloads or decodes and runs something, medium on its own), a binding.gyp that runs a download or encoded command during npm install, or the dropper scripts left by the PolinRider worm (temp_auto_push.bat, and a config.bat that pushes or downloads). Fake job-interview repositories use these to run malware the moment a developer opens the project.',
+    fix: 'Read what the file runs and remove it unless a teammate can say why it is there. Keep VS Code from running tasks automatically (task.allowAutomaticTasks: off), and check which account added the file.',
+  },
+  {
     id: 'FX-RATE-001',
     pack: 'fintech',
     title: 'Login, OTP or PIN route without a rate limit',

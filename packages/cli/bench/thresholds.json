@@ -482,5 +482,13 @@
   "SUP-OBF-003": {
     "precision": 1,
     "recall": 1
+  },
+  "SUP-OBF-004": {
+    "precision": 1,
+    "recall": 1
+  },
+  "SUP-OBF-005": {
+    "precision": 1,
+    "recall": 1
   }
 }

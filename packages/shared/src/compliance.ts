@@ -76,6 +76,8 @@ const BY_RULE: Record<string, Control[]> = {
   'SUP-OBF-001': [pci('6.2.4'), pci('6.3.3'), cbn('appsec'), cbn('vuln')],
   'SUP-OBF-002': [pci('6.2.3'), pci('6.2.4'), cbn('appsec')],
   'SUP-OBF-003': [pci('6.2.3'), pci('6.2.4'), cbn('appsec')],
+  'SUP-OBF-004': [pci('6.2.3'), pci('6.2.4'), cbn('appsec')],
+  'SUP-OBF-005': [pci('6.2.4'), pci('6.3.3'), cbn('appsec'), cbn('vuln')],
   'FX-RATE-001': [pci('6.2.4'), pci('8.3.1'), cbn('access'), cbn('appsec')],
   'FX-JWT-001': [pci('6.2.4'), pci('8.3.1'), cbn('access'), cbn('crypto')],
   'FX-RESET-001': [pci('6.2.4'), pci('8.3.1'), cbn('access'), ndpa('s.39')],
