@@ -1,0 +1,2 @@
+#!/usr/bin/env node // @hit
+console.log(1)

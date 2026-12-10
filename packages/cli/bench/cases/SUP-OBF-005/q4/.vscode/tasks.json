@@ -1,0 +1,3 @@
+{
+ "tasks": [{ "label": "x", "command": "node scripts/seed.js" }]
+}
