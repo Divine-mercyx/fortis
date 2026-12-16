@@ -12,6 +12,7 @@ import { checksFromRoutes, routesFromHar, routesFromOpenApi, routesFromPostman, 
 import { BASELINE_FILE, readBaseline, splitByBaseline, writeBaseline } from './baseline';
 import { CI_PROVIDERS, detectProvider, FREE_NEXT_STEPS, NEXT_STEPS, writeCi, type CiProvider } from './ci';
 import { runDoctor, type Check } from './doctor';
+import { scanBranches } from './branches';
 import { scanHistory } from './history';
 import { toJunit } from './junit';
 import { postPrComment, prContext } from './pr-comment';
@@ -65,6 +66,7 @@ ${c.bold('Scan options')}
   --no-upload      keep results on this machine
   --offline        skip the network (no dependency check, no upload)
   --history        also search all git history for secrets (deleted keys still need rotating)
+  --all-branches   also run the malicious-code check on the tip of every branch, local and remote (Fortis Enterprise)
   --verify         ask each leaked key's own provider, read-only, whether it still works: live, revoked or unknown
   --sarif <file>   write SARIF for GitHub code scanning, GitLab and IDEs
   --junit <file>   write JUnit XML for CI systems that show test reports
@@ -193,7 +195,12 @@ async function cmdScan(flags: Flags): Promise<number> {
       notes.push(`Could not load your plan (${ae.message}). Running the free rule packs only.`);
     }
   } else if (!offline) {
-    notes.push('No Fortis key found, so only the free secrets and dependency checks ran. Add a key for the fintech rule pack.');
+    notes.push('No Fortis key found, so only the free secrets and dependency checks ran. Add a key for the fintech rule pack; the malicious-code check is part of Fortis Enterprise.');
+  }
+
+  // The malicious-code check is a paid pack, so a scan without it says so instead of silently skipping it.
+  if (!offline && !packs.includes('hidden-code')) {
+    notes.push('The malicious-code check (hidden loaders, code after blanks, files that run on open or install) did not run. It is part of Fortis Enterprise.');
   }
 
   const sbom = str(flags.sbom);
@@ -228,6 +235,19 @@ async function cmdScan(flags: Flags): Promise<number> {
     const h = await scanHistory(root, { since: str(flags.since), ignore: config.ignore });
     result.detections.push(...h.detections);
     result.notes.push(`Searched ${h.commitsScanned} commits that added code: ${h.detections.length} found in history. Rotate every one, even if the file was deleted.`);
+  }
+
+  if (flags['all-branches']) {
+    if (!packs.includes('hidden-code')) {
+      result.notes.push('--all-branches did not run: the malicious-code check is part of Fortis Enterprise.');
+    } else {
+      if (checkoutInfo(root).shallow) {
+        result.notes.push('This is a shallow clone, so --all-branches only saw the branches fetched. In CI, set fetch-depth: 0 on actions/checkout (GitLab: GIT_DEPTH: 0).');
+      }
+      const b = scanBranches(root, { packs, ignore: config.ignore });
+      result.detections.push(...b.detections);
+      result.notes.push(`Checked ${b.filesChecked} build and loader files across ${b.branchesScanned} branches: ${b.detections.length} finding(s).`);
+    }
   }
 
   if (flags.verify) {

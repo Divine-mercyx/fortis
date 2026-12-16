@@ -67,7 +67,7 @@ const EVAL = /\beval\s*\(|\bnew\s+Function\s*\(/;
 /** SUP-OBF-001: the obfuscated loader that downloads code from a blockchain and runs it. */
 export const loaderMarkerRule: FileRule = {
   id: 'SUP-OBF-001',
-  pack: 'dependencies',
+  pack: 'hidden-code',
   appliesTo: JS_TS,
   run(file) {
     const out: Detection[] = [];
@@ -93,7 +93,7 @@ const BLANK_LINES = 200;
 /** SUP-OBF-002: code pushed off-screen by a long run of blanks on the line, or by hundreds of empty lines. */
 export const hiddenAfterBlanksRule: FileRule = {
   id: 'SUP-OBF-002',
-  pack: 'dependencies',
+  pack: 'hidden-code',
   appliesTo: JS_TS,
   run(file) {
     const out: Detection[] = [];
@@ -130,7 +130,7 @@ const NET_MODULE = /\b(?:require\s*\(|import\s*\(|from\s+)\s*['"](?:node:)?(?:ht
 /** SUP-OBF-003: a build config with a very long line, eval, or a network module. These files run on every build, so they should be short and plain. */
 export const buildConfigRule: FileRule = {
   id: 'SUP-OBF-003',
-  pack: 'dependencies',
+  pack: 'hidden-code',
   appliesTo: BUILD_CONFIG,
   run(file) {
     const out: Detection[] = [];
@@ -161,7 +161,7 @@ const INVISIBLE_PAYLOAD = /[\u200b-\u200d\u2060\ufeff\u180e\u{e0000}-\u{e007f}\u
 /** SUP-OBF-004: bidi controls and invisible character runs in JavaScript or TypeScript. */
 export const invisibleCodeRule: FileRule = {
   id: 'SUP-OBF-004',
-  pack: 'dependencies',
+  pack: 'hidden-code',
   appliesTo: JS_TS,
   run(file) {
     const out: Detection[] = [];
@@ -184,7 +184,7 @@ const FETCH_AND_RUN = /\b(?:curl|wget|Invoke-WebRequest|iwr|powershell|certutil|
 /** SUP-OBF-005: a VS Code task that runs when the folder opens, a binding.gyp that downloads at install, or the dropper scripts the worm leaves. */
 export const autorunRule: FileRule = {
   id: 'SUP-OBF-005',
-  pack: 'dependencies',
+  pack: 'hidden-code',
   appliesTo: AUTORUN_FILE,
   run(file) {
     const out: Detection[] = [];
@@ -227,7 +227,7 @@ const FONT_FILE = /\.(?:woff2?|ttf|otf|eot)$/i;
  */
 export const fakeFontRule: FileRule = {
   id: 'SUP-OBF-006',
-  pack: 'dependencies',
+  pack: 'hidden-code',
   appliesTo: FONT_FILE,
   run(file) {
     const first = file.lines.findIndex((l) => l.trim() !== '');
