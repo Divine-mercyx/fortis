@@ -170,7 +170,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
   },
   {
     id: 'SUP-OBF-001',
-    pack: 'dependencies',
+    pack: 'hidden-code',
     title: 'Obfuscated loader that downloads code from a blockchain and runs it',
     severity: 'critical',
     summary: "A JavaScript or TypeScript file carries the markers of a known malware loader: a campaign tag stored on global (digits, letters, digits), the obfuscator's string-shuffle function (_$_ followed by four hex digits), or an eval next to a public blockchain node address. The loader reads its real instructions from a blockchain transaction, decrypts them and runs them, so what it does can change at any time. It runs whenever the file is loaded: expo start, a CI build, a developer's editor tooling. In 2026 it was pushed into app.config.js and webpack.config.js of fintech apps by force-pushing look-alike commits from a stolen token. This rule does not honour fortis-ignore.",
@@ -178,7 +178,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
   },
   {
     id: 'SUP-OBF-002',
-    pack: 'dependencies',
+    pack: 'hidden-code',
     title: 'Code hidden after a long run of blanks',
     severity: 'high',
     summary: 'A line has code, then 50 or more spaces or tabs, then more code, or real code starts after 200 or more empty lines. The extra code sits off-screen in an editor and is easy to miss in a pull request diff, which is how obfuscated payloads are slipped into config files. Plain indentation and aligned trailing comments do not trigger it. This rule does not honour fortis-ignore.',
@@ -186,7 +186,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
   },
   {
     id: 'SUP-OBF-003',
-    pack: 'dependencies',
+    pack: 'hidden-code',
     title: 'Build config is no longer plain data',
     severity: 'high',
     summary: 'A build config that runs on every build (app.config.js, metro.config.js, babel.config.js, webpack.config.js, vite.config.ts, .eslintrc.js, gulpfile.js and similar) has a line longer than 1,000 characters, calls eval or new Function, or loads a network module such as https. These files run with the developer or CI machine\'s full permissions, so they are a favourite place to hide code. A legitimate config has none of these.',
@@ -194,7 +194,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
   },
   {
     id: 'SUP-OBF-004',
-    pack: 'dependencies',
+    pack: 'hidden-code',
     title: 'Code hidden in invisible characters',
     severity: 'high',
     summary: 'A JavaScript or TypeScript file has a run of three or more zero-width or Unicode tag and variation-selector characters, or a text-direction override. Invisible runs are how the GlassWorm worm stores a payload that no editor, diff or code review shows, yet the interpreter runs; direction overrides (Trojan Source) make the displayed code differ from the code that runs. A single zero-width joiner inside an emoji is not flagged. This rule does not honour fortis-ignore.',
@@ -202,7 +202,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
   },
   {
     id: 'SUP-OBF-005',
-    pack: 'dependencies',
+    pack: 'hidden-code',
     title: 'File that runs code when a folder is opened or a package is installed',
     severity: 'high',
     summary: 'A .vscode/tasks.json task set to run when the folder opens (high when it also downloads or decodes and runs something, medium on its own), a binding.gyp that runs a download or encoded command during npm install, a tasks.json that runs a font file with node, a settings.json that allows automatic tasks, a package.json script that starts with node init followed by &&, a .gitignore that hides the helper files of the worm, or the dropper scripts left by the PolinRider worm (temp_auto_push.bat, temp_interactive_push.bat, and a config.bat that pushes or downloads). Fake job-interview repositories use these to run malware the moment a developer opens the project.',
@@ -210,7 +210,7 @@ export const RULE_CATALOG: readonly RuleMeta[] = [
   },
   {
     id: 'SUP-OBF-006',
-    pack: 'dependencies',
+    pack: 'hidden-code',
     title: 'Font file that is really a script',
     severity: 'high',
     summary: 'A file named like a font (.ttf, .otf, .woff, .woff2, .eot) is plain text. Real fonts are binary, so a text one is a script in disguise: the PolinRider worm hides its payload under a font name and starts it with node ./public/fonts/fa-solid-400.ttf from a VS Code task. It is critical when the text also has a loader marker, an eval or a require call. This rule does not honour fortis-ignore.',
