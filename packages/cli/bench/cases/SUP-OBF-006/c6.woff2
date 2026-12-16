@@ -1,0 +1,1 @@
+var a = {{SHUFFLE_FN}}; // @hit

