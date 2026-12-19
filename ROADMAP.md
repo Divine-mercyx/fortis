@@ -6,7 +6,7 @@ This is the status of the CLI roadmap tracked in [issue #4](https://github.com/D
 
 ## Where the CLI stands (0.1.0-beta.14)
 
-New in beta.14, once it's tagged: the Infrastructure and Mobile packs, account-takeover checks in every supported language, the money checks in Go, C#, PHP, Java and Kotlin, `fortis exposure`, `fortis scan --resolve` and `--terraform-plan`, keys named for providers with no key format, and release gates. beta.13 (2026-11-10) is the latest release until then.
+New in beta.14, once it's tagged: the Infrastructure and Mobile packs, account-takeover checks in every supported language, the money checks in Go, C#, PHP, Java and Kotlin, `fortis exposure`, `fortis scan --resolve` and `--terraform-plan`, keys named for providers with no key format, release gates, and the hidden-code checks on Enterprise (SUP-OBF-001 to SUP-OBF-006, and `--all-branches`). beta.13 (2026-11-10) is the latest release until then.
 
 - **Secrets:** checked in any file. Covers payment keys (Stripe, Paystack, Flutterwave, Monnify, SeerBit, OPay, Squad), cloud, SaaS and registry tokens, and passwords in database and broker URLs.
 - **Dependencies:** lockfiles for JavaScript, PHP, Python, Java, Kotlin, Scala, Go, .NET, Ruby, Rust, Dart, Swift, Elixir, Erlang, Haskell and R are checked against OSV. Findings show the fixed version and the upgrade command.

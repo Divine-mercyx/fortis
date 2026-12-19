@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "build": "node scripts/build.js && vite build",
+    "dev": "node init-db.js && vite"
+  }
+}
