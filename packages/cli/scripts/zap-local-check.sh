@@ -13,7 +13,14 @@ mkdir -p "$work"
 curl -fsSL --retry 3 -o "$work/zap.zip" "https://github.com/zaproxy/zaproxy/releases/download/v${ZAP_VERSION}/ZAP_${ZAP_VERSION}_Crossplatform.zip"
 actual=$(node -e "process.stdout.write(require('crypto').createHash('sha256').update(require('fs').readFileSync(process.argv[1])).digest('hex'))" "$work/zap.zip")
 [ "$actual" = "$ZAP_SHA256" ] || { echo "FAILED: ZAP download checksum is $actual"; exit 1; }
-unzip -q "$work/zap.zip" -d "$work"
+extract() { # zip, folder: GitHub's Windows images stopped shipping unzip, so fall back to Python, then PowerShell
+  if command -v unzip > /dev/null; then unzip -q "$1" -d "$2"
+  elif command -v python > /dev/null; then python -m zipfile -e "$1" "$2"
+  elif command -v python3 > /dev/null; then python3 -m zipfile -e "$1" "$2"
+  else powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$1")' -DestinationPath '$(cygpath -w "$2")' -Force"
+  fi
+}
+extract "$work/zap.zip" "$work"
 
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) zap=$(cygpath -w "$work/ZAP_${ZAP_VERSION}/zap.bat") ;;
