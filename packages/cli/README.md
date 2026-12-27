@@ -610,7 +610,7 @@ It exits 1 if something stops Fortis doing its job. Things that are only worth k
 
 ## Changelog
 
-**0.1.0-beta.14** (unreleased)
+**0.1.0-beta.14** (2026-12-27)
 - In CI, on a detached checkout, the branch name comes from the system's own variables (GitHub pull requests, GitLab, Bitbucket, Azure DevOps, Jenkins, CircleCI and Buildkite), so a scan is filed under the right branch. The GitLab template no longer runs twice for a branch with an open merge request. On Windows, the CLI no longer crashes on exit (exit code 127) after posting a pull-request comment.
 - SEC-GEN-001 judges a template literal by the parts written out in it: a value built from variables (`` `AuthKey_${id}.p8` ``) is no longer reported as a hard-coded secret, and a random-looking literal next to a `${…}` now is.
 - Hidden code (SUP-OBF-001 to SUP-OBF-006), part of Fortis Enterprise, not the free plan: catches the PolinRider worm's loader pushed into config files such as `app.config.js` and `webpack.config.js`, and the ways it hides and starts: code after 50 or more blanks, a very long line or `eval` in a build config, invisible Unicode, a `.vscode/tasks.json` that runs on folder open, `package.json` scripts, dropper scripts, and font files that are really text (font extensions are no longer skipped as binary: a real font is dropped on its NUL bytes, a text one is reported). These rules don't honour `fortis-ignore`, because the attacker writes the line; exclude a reviewed file in `.fortis.json`.
