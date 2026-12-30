@@ -237,12 +237,12 @@ async function startPayment(orgId: string, actor: Actor, plan: PaidPlan, kind: '
  * happens at the end of the month already paid for; choosing the current plan again undoes that.
  */
 export async function changePlan(org: { id: string; plan: string }, actor: Actor, target: string): Promise<ChangeResult> {
-  if (!billingReady()) throw new AppError(503, 'BILLING_OFF', "Paying online isn't set up yet. Email hello@fortis.dev to change plan.");
-  if (target === 'enterprise') throw badRequest('Enterprise is set up with our team. Email hello@fortis.dev and we will be in touch the same day.', 'ENTERPRISE_SALES');
+  if (!billingReady()) throw new AppError(503, 'BILLING_OFF', "Paying online isn't set up yet. Email hello@fortiswatchdog.com to change plan.");
+  if (target === 'enterprise') throw badRequest('Enterprise is set up with our team. Email hello@fortiswatchdog.com and we will be in touch the same day.', 'ENTERPRISE_SALES');
   if (!isPlanId(target)) throw badRequest('Unknown plan.');
   const sub = await loadSubscription(org.id);
   const live = sub && (sub.status === 'active' || sub.status === 'past_due') ? sub : null;
-  if (!live && org.plan !== 'free') throw conflict('Your plan was set up with Fortis directly. Email hello@fortis.dev to change it.', 'PLAN_MANAGED');
+  if (!live && org.plan !== 'free') throw conflict('Your plan was set up with Fortis directly. Email hello@fortiswatchdog.com to change it.', 'PLAN_MANAGED');
 
   if (target === 'free') {
     if (!live) throw conflict('This workspace is already on Fortis Free.', 'SAME_PLAN');

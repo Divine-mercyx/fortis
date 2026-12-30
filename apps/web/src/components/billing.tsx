@@ -124,7 +124,7 @@ export function BillingStatus() {
 
   if (org.role !== 'owner' && org.role !== 'admin') return <p className="small bill-note">Owners manage billing.</p>;
   if (!data) return <div style={{ marginTop: 20 }}><Skeleton h={40} /></div>;
-  if (!data.ready) return <p className="small bill-note">Paying online isn't switched on yet. To change plan, email hello@fortis.dev.</p>;
+  if (!data.ready) return <p className="small bill-note">Paying online isn't switched on yet. To change plan, email hello@fortiswatchdog.com.</p>;
 
   const sub = live(data);
   async function resume(plan: string) {
@@ -147,7 +147,7 @@ export function BillingStatus() {
       ) : null}
       {!sub ? (
         data.managed ? (
-          <p className="small bill-note">Your plan was set up with Fortis directly. To change it, email hello@fortis.dev.</p>
+          <p className="small bill-note">Your plan was set up with Fortis directly. To change it, email hello@fortiswatchdog.com.</p>
         ) : (
           <p className="small bill-note">Pay monthly in naira by card, bank transfer, USSD or bank, through Paystack. {isOwner ? 'Choose a plan below.' : 'An owner can choose a plan below.'}</p>
         )
@@ -301,7 +301,7 @@ export function PlanCards() {
 
   function action(id: PlanId) {
     if (!data?.ready || !isOwner || data.managed) return null;
-    if (id === 'enterprise') return <a className="btn btn-outline btn-sm" href="mailto:hello@fortis.dev?subject=Fortis%20Enterprise">Talk to us</a>;
+    if (id === 'enterprise') return <a className="btn btn-outline btn-sm" href="mailto:hello@fortiswatchdog.com?subject=Fortis%20Enterprise">Talk to us</a>;
     if (id === 'free') return null;
     if (id === current) return null;
     if (!sub || RANK[id]! > RANK[sub.plan]!) return <PayButton plan={id} label={sub ? `Upgrade to ${PLANS[id].name.replace('Fortis ', '')}` : `Choose ${PLANS[id].name.replace('Fortis ', '')}`} billing={data} primary={id === 'plus' || !sub} />;

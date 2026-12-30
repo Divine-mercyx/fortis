@@ -128,7 +128,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="side-foot">
-          <a className="nav-link" href="https://fortis.dev/faq.html" target="_blank" rel="noreferrer noopener">
+          <a className="nav-link" href="https://www.fortiswatchdog.com/faq.html" target="_blank" rel="noreferrer noopener">
             <Help />
             <span className="tip">Help</span>
           </a>

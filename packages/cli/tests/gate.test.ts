@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { exitCode, gateLines, type GateVerdict } from '../src/gate';
 
 const strip = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
-const base = { enforced: true as const, policy: { minSeverity: 'high', blockLiveSecrets: true }, manageUrl: 'https://app.fortis.dev/projects/p1#release-gate' };
+const base = { enforced: true as const, policy: { minSeverity: 'high', blockLiveSecrets: true }, manageUrl: 'https://app.fortiswatchdog.com/projects/p1#release-gate' };
 const finding = { findingId: 'f1', ruleId: 'FX-OWN-001', severity: 'critical', title: 'Money record read without an ownership check', file: 'src/transfers.ts', line: 41, liveSecret: false };
 
 describe('the release gate decides the exit code when it is enforced', () => {
@@ -27,7 +27,7 @@ describe('what the CI log says', () => {
     const lines = gateLines({ ...base, status: 'failed', blockingCount: 1, blocking: [{ ...finding, liveSecret: true }] }).map(strip);
     expect(lines[0]).toBe('✖ Release gate failed: 1 open finding at the level this project blocks (high or critical findings and live leaked keys).');
     expect(lines[1]).toContain('CRITICAL  Money record read without an ownership check (live key)  src/transfers.ts:41');
-    expect(lines.at(-1)).toContain('https://app.fortis.dev/projects/p1#release-gate');
+    expect(lines.at(-1)).toContain('https://app.fortiswatchdog.com/projects/p1#release-gate');
   });
 
   it('says who approved an exception, why, and until when', () => {

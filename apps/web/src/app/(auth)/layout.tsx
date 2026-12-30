@@ -20,7 +20,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <Link href="/login" aria-label="Fortis">
             <Logo />
           </Link>
-          <a href="https://fortis.dev" className="auth-back">fortis.dev ↗</a>
+          <a href="https://www.fortiswatchdog.com" className="auth-back">fortiswatchdog.com ↗</a>
         </div>
         {children}
         <div className="auth-trust">

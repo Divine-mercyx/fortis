@@ -22,8 +22,8 @@ jobs:
     steps:
       - name: Wake dashboard and API
         env:
-          WEB_URL: ${{ vars.FORTIS_WEB_URL || 'https://fortis-web.onrender.com' }}
-          API_URL: ${{ vars.FORTIS_API_URL || 'https://fortis-api-prqr.onrender.com' }}
+          WEB_URL: ${{ vars.FORTIS_WEB_URL || 'https://app.fortiswatchdog.com' }}
+          API_URL: ${{ vars.FORTIS_API_URL || 'https://api.fortiswatchdog.com' }}
         run: |
           for url in "$API_URL/health" "$WEB_URL/api/health"; do
             for i in 1 2 3 4 5 6; do

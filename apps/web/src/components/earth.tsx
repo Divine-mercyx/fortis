@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 /*
- * Realistic Earth rendered with a small WebGL shader (the same one as fortis.dev).
+ * Realistic Earth rendered with a small WebGL shader (the same one as fortiswatchdog.com).
  * Textures in /public/earth: earth-day.jpg (colour) and earth-aux.jpg
  * (R = clouds, G = city lights, B = water mask). Falls back to a still image.
  */

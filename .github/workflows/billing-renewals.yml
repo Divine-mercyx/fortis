@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: Run the renewals that are due
         env:
-          API_URL: ${{ vars.FORTIS_API_URL || 'https://fortis-api-prqr.onrender.com' }}
+          API_URL: ${{ vars.FORTIS_API_URL || 'https://api.fortiswatchdog.com' }}
           CRON_SECRET: ${{ secrets.FORTIS_CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then

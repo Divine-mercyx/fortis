@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export const REPO = 'Divine-mercyx/fortis';
 export const WINGET_ID = 'DivineMercyx.Fortis';
 const DESCRIPTION = 'Fintech security checks on every push, for African fintech teams';
-const HOMEPAGE = 'https://fortis.dev';
+const HOMEPAGE = 'https://www.fortiswatchdog.com';
 
 export function parseSums(text) {
   const out = new Map();

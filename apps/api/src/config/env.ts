@@ -28,7 +28,7 @@ const schema = z.object({
   /** Resend API key for alert emails. Unset, alerts go to Slack only and Settings says email isn't set up. */
   RESEND_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   /** The sender of alert emails; its domain must be verified with Resend. */
-  ALERTS_FROM: z.string().default('Fortis <alerts@fortis.dev>'),
+  ALERTS_FROM: z.string().default('Fortis <alerts@fortiswatchdog.com>'),
   /** Encrypts authenticator secrets. Unset, a key is derived from RULES_SIGNING_PRIVATE_KEY. */
   TWO_FACTOR_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** Paystack secret key (sk_test_… or sk_live_…). Unset, Settings says paying online isn't set up yet. */

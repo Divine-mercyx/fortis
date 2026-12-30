@@ -41,7 +41,7 @@ def build(binary: Path, platform: str, version: str, out: Path) -> Path:
         f'Name: {NAME}',
         f'Version: {py_version}',
         'Summary: Fortis: fintech security checks on every push, for African fintech teams.',
-        'Home-page: https://fortis.dev',
+        'Home-page: https://www.fortiswatchdog.com',
         'License: MIT',
         'Project-URL: Source, https://github.com/Divine-mercyx/fortis',
         'Requires-Python: >=3.8',

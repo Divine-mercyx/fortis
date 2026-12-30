@@ -1,6 +1,6 @@
 # fortis-watchdog
 
-Fintech security checks on every push, from [Fortis](https://fortis.dev). This package is the Fortis CLI as a standalone binary, so it needs no Node.js.
+Fintech security checks on every push, from [Fortis](https://www.fortiswatchdog.com). This package is the Fortis CLI as a standalone binary, so it needs no Node.js.
 
 ```bash
 pip install fortis-watchdog      # or: pipx install fortis-watchdog, uv tool install fortis-watchdog
@@ -20,4 +20,4 @@ Silence a reviewed line with `# fortis-ignore`, or the line after a `# fortis-ig
 
 Binaries exist for Linux (x64 and arm64, glibc only), macOS (arm64 and x64) and Windows (x64). On Alpine or other musl systems, use the Docker image.
 
-Full documentation: [fortis.dev](https://fortis.dev), and the [CLI README](https://github.com/Divine-mercyx/fortis/tree/main/packages/cli).
+Full documentation: [fortiswatchdog.com](https://www.fortiswatchdog.com), and the [CLI README](https://github.com/Divine-mercyx/fortis/tree/main/packages/cli).
