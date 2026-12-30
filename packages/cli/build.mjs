@@ -26,7 +26,7 @@ await build({
     __FORTIS_GRAMMARS__: JSON.stringify(grammars),
     // Only the run-from-source path uses import.meta, and the bundles never take it; CommonJS has none.
     ...(sea ? { 'import.meta.url': '"file:///"' } : {}),
-    __FORTIS_API_URL__: JSON.stringify(process.env.FORTIS_DEFAULT_API_URL ?? 'https://fortis-api-prqr.onrender.com'),
+    __FORTIS_API_URL__: JSON.stringify(process.env.FORTIS_DEFAULT_API_URL ?? 'https://api.fortiswatchdog.com'),
   },
   legalComments: 'none',
 });

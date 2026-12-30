@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 
 import { api, fetcher } from '@/lib/api';
-import { DOCS_URL } from '@/lib/cli';
+import { DOCS_URL, HELP_URL } from '@/lib/cli';
 import { initials } from '@/lib/format';
 
 import { Alert, Book, Contrast, File, Folder, Help, Terminal, Home, LogoMark, Logout, Menu, Search, Settings, WallsMark } from './icons';
@@ -128,7 +128,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="side-foot">
-          <a className="nav-link" href="https://fortis.dev/faq.html" target="_blank" rel="noreferrer noopener">
+          <a className="nav-link" href={HELP_URL} target="_blank" rel="noreferrer noopener">
             <Help />
             <span className="tip">Help</span>
           </a>

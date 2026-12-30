@@ -20,7 +20,7 @@ export function toSarif(detections: Detection[]) {
       shortDescription: { text: r?.title ?? sample.title },
       fullDescription: { text: r?.summary ?? sample.title },
       help: { text: r ? `${r.summary}\n\nFix: ${r.fix}` : sample.title, markdown: r ? `${r.summary}\n\n**Fix:** ${r.fix}` : sample.title },
-      helpUri: 'https://fortis.dev/docs.html#rules',
+      helpUri: 'https://www.fortiswatchdog.com/docs.html#rules',
       properties: { tags: ['security', r?.pack ?? 'fortis'], 'security-severity': SECURITY_SEVERITY[r?.severity ?? sample.severity] },
       defaultConfiguration: { level: LEVEL[r?.severity ?? sample.severity] },
     };
@@ -30,7 +30,7 @@ export function toSarif(detections: Detection[]) {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'Fortis', semanticVersion: VERSION, informationUri: 'https://fortis.dev', rules } },
+        tool: { driver: { name: 'Fortis', semanticVersion: VERSION, informationUri: 'https://www.fortiswatchdog.com', rules } },
         results: detections.map((d) => ({
           ruleId: d.ruleId,
           ruleIndex: ids.indexOf(d.ruleId),

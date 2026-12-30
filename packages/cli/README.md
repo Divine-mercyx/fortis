@@ -1,6 +1,6 @@
 # fortis-watchdog
 
-Fintech security checks on every push, from [Fortis](https://fortis.dev). Docs: [fortis.dev/docs](https://fortis.dev/docs.html).
+Fintech security checks on every push, from [Fortis](https://www.fortiswatchdog.com). Docs: [fortiswatchdog.com/docs](https://www.fortiswatchdog.com/docs.html).
 
 ## Install
 
@@ -577,7 +577,7 @@ the version in `package.json`. Publish it with `npm publish fortis-watchdog-<ver
 `.fortis.json` (committed; never contains the key):
 
 ```json
-{ "projectId": "…", "failOn": "critical", "ignore": ["fixtures/**"], "apiUrl": "https://fortis-api-prqr.onrender.com" }
+{ "projectId": "…", "failOn": "critical", "ignore": ["fixtures/**"], "apiUrl": "https://api.fortiswatchdog.com" }
 ```
 
 Keys are read from `FORTIS_KEY`, then from `~/.config/fortis/credentials.json` (written by `fortis login`, mode 0600).

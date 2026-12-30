@@ -215,7 +215,7 @@ export async function ssoRoutes(app: FastifyInstance) {
     if (!c) throw notFound('Set up single sign-on first.');
     if (c.verifiedAt) return { verified: true, ...present(c, org.plan, await ssoMemberCount(orgId)) };
     const [taken] = await db.select({ orgId: ssoConnections.orgId }).from(ssoConnections).where(and(eq(ssoConnections.domain, c.domain), isNotNull(ssoConnections.verifiedAt), ne(ssoConnections.orgId, orgId))).limit(1);
-    if (taken) throw conflict(`${c.domain} is already verified by another Fortis workspace. Email hello@fortis.dev if that's wrong.`, 'SSO_DOMAIN_TAKEN');
+    if (taken) throw conflict(`${c.domain} is already verified by another Fortis workspace. Email hello@fortiswatchdog.com if that's wrong.`, 'SSO_DOMAIN_TAKEN');
     const name = `${VERIFY_RECORD_PREFIX}.${c.domain}`;
     const expected = `fortis-verify=${c.verificationToken}`;
     const { records, error } = await resolveTxtRecords(name);
