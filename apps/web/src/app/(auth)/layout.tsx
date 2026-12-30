@@ -5,6 +5,7 @@ import { Earth } from '@/components/earth';
 import { Alert, File, Lock, Target } from '@/components/icons';
 import { Words } from '@/components/motion';
 import { Logo } from '@/components/shell';
+import { WEBSITE_URL } from '@/lib/cli';
 
 const CARDS = [
   { cls: 'fc-1', icon: Alert, tone: 'red', k: 'Pre-push', title: 'Push blocked · live Paystack key', d: 'Caught on the laptop, fix included' },
@@ -20,7 +21,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <Link href="/login" aria-label="Fortis">
             <Logo />
           </Link>
-          <a href="https://www.fortiswatchdog.com" className="auth-back">fortiswatchdog.com ↗</a>
+          <a href={WEBSITE_URL} className="auth-back">fortiswatchdog.com ↗</a>
         </div>
         {children}
         <div className="auth-trust">
