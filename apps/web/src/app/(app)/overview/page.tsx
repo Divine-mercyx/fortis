@@ -45,6 +45,9 @@ const ACTIVITY: Record<string, { label: string; icon: typeof Key }> = {
   'billing.renewal_failed': { label: 'Renewal payment failed', icon: Shield },
   'billing.canceled': { label: 'Plan cancelled', icon: Shield },
   'billing.ended': { label: 'Moved to Fortis Free', icon: Shield },
+  'plan.extended': { label: 'Time added to your plan', icon: Shield },
+  'member.updated': { label: 'Teammate details corrected', icon: Users },
+  'user.password_reset': { label: 'Password changed', icon: Key },
   'org.renamed': { label: 'Workspace renamed', icon: Shield },
 };
 

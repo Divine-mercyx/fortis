@@ -32,6 +32,8 @@ export type Billing = {
   ready: boolean;
   plan: string;
   managed: boolean;
+  /** Given by Fortis for a while, free. The owner can pay to keep it. */
+  trial: { plan: string; endsAt: string } | null;
   vatPercent: number;
   graceDays: number;
   prices: Record<'core' | 'plus', Price>;
@@ -147,7 +149,11 @@ export function BillingStatus() {
         <div className="bill-line warn"><span className="spinner" /> Waiting for Paystack to confirm your payment. A transfer can take a few minutes; this updates by itself.</div>
       ) : null}
       {!sub ? (
-        data.managed ? (
+        data.trial ? (
+          <div className="bill-line">
+            <span><strong>Free trial of {planName(data.trial.plan)}</strong> until {day(data.trial.endsAt)}. {isOwner ? 'Choose a plan below to keep it.' : 'An owner can choose a plan below to keep it.'}</span>
+          </div>
+        ) : data.managed ? (
           <p className="small bill-note">Your plan was set up with Fortis directly. To change it, email hello@fortiswatchdog.com.</p>
         ) : (
           <p className="small bill-note">Pay monthly in naira by card, bank transfer, USSD or bank, through Paystack. {isOwner ? 'Choose a plan below.' : 'An owner can choose a plan below.'}</p>
@@ -218,7 +224,7 @@ export function ChosenPlan() {
     setChosen(null);
     if (isNew) router.push('/overview?welcome=1');
   };
-  if (data.managed || RANK[data.plan]! >= RANK[plan]!) return null;
+  if (data.managed || (!data.trial && RANK[data.plan]! >= RANK[plan]!)) return null;
   const stay = data.plan === 'free' ? (isNew ? 'Start on Free' : 'Stay on Free') : 'Cancel';
   return createPortal(
     data.ready ? (
@@ -348,8 +354,8 @@ export function PlanCards() {
     if (!data?.ready || !isOwner || data.managed) return null;
     if (id === 'enterprise') return <a className="btn btn-outline btn-sm" href="mailto:hello@fortiswatchdog.com?subject=Fortis%20Enterprise">Talk to us</a>;
     if (id === 'free') return null;
-    if (id === current) return null;
-    if (!sub || RANK[id]! > RANK[sub.plan]!) return <PayButton plan={id} label={sub ? `Upgrade to ${PLANS[id].name.replace('Fortis ', '')}` : `Choose ${PLANS[id].name.replace('Fortis ', '')}`} billing={data} primary={id === 'plus' || !sub} />;
+    if (id === current && !data.trial) return null;
+    if (!sub || RANK[id]! > RANK[sub.plan]!) return <PayButton plan={id} label={sub ? `Upgrade to ${PLANS[id].name.replace('Fortis ', '')}` : `${id === current ? 'Keep' : 'Choose'} ${PLANS[id].name.replace('Fortis ', '')}`} billing={data} primary={id === 'plus' || !sub} />;
     if (sub.nextPlan === id) return <span className="small">Starts {day(sub.currentPeriodEnd)}</span>;
     return <ScheduleButton plan={id} billing={data} />;
   }
@@ -362,7 +368,7 @@ export function PlanCards() {
         const dark = id === 'plus';
         const act = action(id);
         return (
-          <div key={id} className="tile plan-tile" style={{ ['--c' as string]: isCurrent ? 'var(--green)' : 'transparent', background: dark ? 'var(--navy)' : '#fff', borderColor: dark ? 'var(--navy)' : undefined }}>
+          <div key={id} className="tile plan-tile" style={{ ['--c' as string]: isCurrent ? 'var(--green)' : 'transparent', background: dark ? 'var(--navy)' : 'var(--surface)', borderColor: dark ? 'var(--navy)' : undefined }}>
             <div className="lbl" style={{ color: dark ? 'var(--mint)' : undefined }}>{p.name}{isCurrent ? ' · current' : ''}</div>
             <div className="v" style={{ fontSize: 26, color: dark ? '#fff' : undefined }}>
               {id === 'enterprise' ? `from ${naira(p.monthlyPriceKobo)}` : naira(p.monthlyPriceKobo)}
