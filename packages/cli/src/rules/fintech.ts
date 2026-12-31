@@ -1,4 +1,4 @@
-import { callsIn, resolveCall, summarize, type Located } from '../analysis/project';
+import { callsIn, mountedFiles, mountsOf, resolveCall, summarize, type Located, type MountedAt } from '../analysis/project';
 import { factsFor, type CallFact, type FileFacts, type FnFact, type RouteFact } from '../analysis/facts';
 import { isKycName, isOtpName, MONEY, MONEY_OUT, namesSecretCode, wordsOf } from '../analysis/words';
 import type { Detection, FileRule, ProjectContext, SourceFile } from './types';
@@ -107,23 +107,66 @@ export function reachable(ctx: ProjectContext, file: SourceFile, facts: FileFact
   return { sources, names };
 }
 
+/** Everywhere this route's router is plugged in: other files, and this one for a router made here. */
+function mountsFor(ctx: ProjectContext, file: SourceFile, facts: FileFacts, route: RouteFact): MountedAt[] {
+  const inThisFile = facts.mounts.filter((m) => route.router !== undefined && m.refs.includes(route.router)).map((mount) => ({ file, facts, mount }));
+  return [...inThisFile, ...mountsOf(ctx.project, file.path)];
+}
+
+/** Whether middleware checks the signature before a mounted router sees the request. */
+function checkedAtMount(ctx: ProjectContext, at: MountedAt): boolean {
+  const covers = at.facts.mounts.filter((m) => m === at.mount || (m.line <= at.mount.line && (m.path === '' || at.mount.path === m.path || at.mount.path.startsWith(`${m.path.replace(/\/$/, '')}/`))));
+  return covers.some((m) => checksSignature(ctx, at.file, at.facts, m));
+}
+
+function checksSignature(ctx: ProjectContext, file: SourceFile, facts: FileFacts, mount: { refs: string[]; text: string }): boolean {
+  if (SIGNATURE_CHECKED.test(mount.text)) return true;
+  return mount.refs.some((ref) => {
+    const target = resolveCall(ctx.project, file, facts, facts.fns[0]!, [ref]);
+    return target !== null && summarize(ctx.project, target).sources.some((s) => SIGNATURE_CHECKED.test(s));
+  });
+}
+
+/** What a handler for a provider's events reads, for a route that doesn't have "webhook" in its own path. */
+const PROVIDER_EVENT = /\b(?:charge|transfer|payment|transaction|refund)\.(?:success|successful|completed|failed|reversed)\b|\bevent(?:Type|Data|_type)\b|\bevent\.(?:event|type|data)\b|\bbody\.(?:event|data)\b/;
+/** `handlePaystackEvent`, `monnifyCallback`. */
+const PROVIDER_HANDLER = /(?:paystack|flutterwave|monnify|interswitch|remita|opay|kora)\w*(?:event|callback|notif)|(?:event|callback|notif)\w*(?:paystack|flutterwave|monnify|interswitch|remita|opay|kora)/i;
+/** People manage their own webhook settings signed in. A payment provider never signs in. */
+const SIGNED_IN_ROUTE = /auth|login|session|admin|(?:require|current|with|is)_?user/i;
+
 export const webhookSignatureRule: FileRule = {
   id: 'FX-HOOK-001',
   pack: 'fintech',
   appliesTo: SOURCE,
   skipTests: true,
   run(file, ctx) {
-    if (!/webhook/i.test(file.text) || !PROVIDER.test(file.text) || SIGNATURE_CHECKED.test(file.text)) return [];
+    if (!PROVIDER.test(file.text) || SIGNATURE_CHECKED.test(file.text)) return [];
+    // routes/webhooks.js often only says '/paystack': the word is in its name, or where it's plugged in.
+    const named = /webhooks?\b|webhooks?[._-]/i.test(file.path.slice(file.path.lastIndexOf('/') + 1));
+    if (!named && !/webhook/i.test(file.text) && !mountsOf(ctx.project, file.path).some((at) => /webhook/i.test(at.mount.path))) return [];
     const facts = factsFor(file);
     const out: Detection[] = [];
     for (const route of facts.routes) {
       const fn = route.fn === null ? undefined : facts.fns[route.fn];
-      if (!/webhook/i.test(`${route.path} ${fn?.name ?? ''} ${fn?.owner ?? ''}`)) continue;
+      const mounts = mountsFor(ctx, file, facts, route);
+      if (!/webhook/i.test(`${route.path} ${fn?.name ?? ''} ${fn?.owner ?? ''}`)) {
+        if (!named && !mounts.some((at) => /webhook/i.test(at.mount.path))) continue;
+        if (!route.writes || fn?.ownerCheck || SIGNED_IN_ROUTE.test(route.refs.join(' '))) continue;
+        // '/paystack' takes its events. '/paystack/initialize' starts a payment.
+        const receives = PROVIDER.test(route.path.split('/').filter(Boolean).pop() ?? '') || PROVIDER_HANDLER.test(`${fn?.name ?? ''} ${route.refs.join(' ')}`);
+        if (!receives && !reachable(ctx, file, facts, route).sources.some((s) => PROVIDER_EVENT.test(s))) continue;
+      }
       // A method on a class view has to accept writes; a function view can take anything.
       if (fn?.owner && !route.writes) continue;
       if (!fn?.owner && route.fn === null && !route.writes) continue;
       if (!route.writes && route.path) continue;
+      // app.use('/webhooks', hooks) only plugs a router in. Its own routes are judged where they're written.
+      const mount = facts.mounts.find((m) => m.line === route.line && m.path === route.path);
+      if (mount && (mountedFiles(ctx.project, file, facts, mount).length || facts.routes.some((r) => r !== route && r.router !== undefined && mount.refs.includes(r.router)))) continue;
       if (reachable(ctx, file, facts, route).sources.some((s) => SIGNATURE_CHECKED.test(s)) || isIgnored(file, route.line)) continue;
+      // Middleware for the whole router, here or where it's plugged in.
+      const before = facts.mounts.filter((m) => m.line < route.line && (m.path === '' || route.path.startsWith(m.path)));
+      if (before.some((m) => checksSignature(ctx, file, facts, m)) || (mounts.length > 0 && mounts.every((at) => checkedAtMount(ctx, at)))) continue;
       out.push(hit(file, route.line, 'FX-HOOK-001', 'critical', 'Payment webhook without a signature check'));
     }
     return out;
@@ -148,15 +191,40 @@ function anyCaller(facts: FileFacts, fn: FnFact, test: (caller: FnFact) => boole
 const BALANCE_WRITE = /balance\w*\s*(?:[-+]=|=(?!=))|balance\w*['"]?\s*:\s*[\w.]+balance\w*\s*[-+]/i;
 const STORAGE_WORD = /save|update|insert|query|execute|commit|flush|prisma|knex|repository|upsert/i;
 
+/*
+ * Money moved in two statements: `set balance = balance - 1` is safe on its own, but when the second one
+ * fails, the money has left one wallet and never reached the other.
+ */
+const SQL_MOVE = String.raw`\bupdate\b[^;]*?\bset\b[^;]*?balance\w*["\x60\]]?\s*=\s*(?:coalesce\s*\(\s*)?[\w."\x60\[]*balance\w*["\x60\]]?(?:\s*,\s*0\s*\))?\s*`;
+const DEBIT = new RegExp(String.raw`${SQL_MOVE}-|balance\w*\s*:\s*\{\s*decrement\b`, 'i');
+const CREDIT = new RegExp(String.raw`${SQL_MOVE}\+|balance\w*\s*:\s*\{\s*increment\b`, 'i');
+const IN_TRANSACTION = /(?:[$.]|with_?|in_?|start_?|begin_?)transaction\w*\s*\(|\bSTART TRANSACTION\b|\bBEGIN\b|with_?tx|in_?tx|\.tx\s*\(|\.begin\s*\(/i;
+/** Given a connection, a function may be running in its caller's transaction. */
+const GIVEN_CONNECTION = /^(?:tx|trx|txn|t|q|sql|em|client|conn|connection|session|executor|manager|(?:query)?runner|\w*(?:Client|Conn|Connection|Tx|Trx))$/i;
+
+function splitMoves(facts: FileFacts): number[] {
+  const lines: number[] = [];
+  for (const fn of facts.fns) {
+    const around = facts.fns.filter((f) => f.id > 0 && f.line <= fn.line && f.endLine >= fn.endLine);
+    if ([fn, ...around].some((f) => f.params.some((p) => GIVEN_CONNECTION.test(p)) || IN_TRANSACTION.test(f.source)) || anyCaller(facts, fn, (c) => IN_TRANSACTION.test(c.source))) continue;
+    const statements = [...facts.calls, ...facts.reads].filter((c) => c.fn === fn.id);
+    const debit = statements.find((c) => DEBIT.test(c.text) && !CREDIT.test(c.text));
+    if (debit && statements.some((c) => CREDIT.test(c.text) && !DEBIT.test(c.text))) lines.push(debit.line);
+  }
+  return lines;
+}
+
 export const balanceRaceRule: FileRule = {
   id: 'FX-TXN-001',
   pack: 'fintech',
   appliesTo: SOURCE,
   skipTests: true,
   run(file) {
-    if (!BALANCE_WRITE.test(file.text) || !STORAGE_WORD.test(file.text)) return [];
+    const split = !/\.py$/i.test(file.path) && DEBIT.test(file.text) && CREDIT.test(file.text);
+    if (!split && (!BALANCE_WRITE.test(file.text) || !STORAGE_WORD.test(file.text))) return [];
     const facts = factsFor(file);
     const out: Detection[] = [];
+    if (split) for (const line of splitMoves(facts)) if (!isIgnored(file, line)) out.push(hit(file, line, 'FX-TXN-001', 'high', 'Money moved in two steps outside a transaction'));
     for (const update of facts.balances) {
       const fn = facts.fns[update.fn]!;
       if (fn.atomic || anyCaller(facts, fn, (c) => c.atomic)) continue;
