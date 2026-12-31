@@ -1,6 +1,6 @@
 import type { SourceFile } from '../rules/types';
 
-import { factsFor, type CallFact, type FileFacts, type FnFact } from './facts';
+import { factsFor, type CallFact, type FileFacts, type FnFact, type MountFact } from './facts';
 
 /*
  * Following calls between functions and files. Deliberately simple: a call is resolved through the
@@ -16,7 +16,12 @@ export type Project = {
   summaries: Map<string, FnSummary>;
   /** Paths by their last segment, for imports that aren't relative (`@/services/loan`). */
   byName: Map<string, string[]>;
+  /** Where each file's router is plugged in, by the router's path. Worked out the first time a rule asks. */
+  mounts?: Map<string, MountedAt[]>;
 };
+
+/** `app.use('/webhooks', hooks)` in `file`. */
+export type MountedAt = { file: SourceFile; facts: FileFacts; mount: MountFact };
 
 export type FnSummary = {
   /** Parameters (by index) that end up as the ID of a record it loads, with no owner check on the way. */
@@ -124,6 +129,41 @@ function moduleOf(project: Project, file: SourceFile, spec: string, imported: st
   const path = resolveJs(project, file.path, spec);
   const target = path && fileIn(project, path);
   return target ? { file: target, viaName: Boolean(imported) } : null;
+}
+
+/** The files whose routers a mount plugs in. */
+export function mountedFiles(project: Project | undefined, file: SourceFile, facts: FileFacts, mount: MountFact): SourceFile[] {
+  if (!project) return [];
+  const specs = mount.modules.map((module) => ({ module, imported: '' }));
+  for (const ref of mount.refs) {
+    const imp = facts.imports.find((i) => i.local === ref);
+    if (imp) specs.push(imp);
+  }
+  return specs
+    .map((s) => moduleOf(project, file, s.module, s.imported)?.file)
+    .filter((f): f is SourceFile => f !== undefined && f.path !== file.path && factsFor(f).routes.length > 0);
+}
+
+/** Everywhere a file's router is plugged in. */
+export function mountsOf(project: Project | undefined, path: string): MountedAt[] {
+  if (!project) return [];
+  if (!project.mounts) {
+    project.mounts = new Map();
+    for (const p of project.paths) {
+      if (!/\.[cm]?[jt]sx?$/i.test(p)) continue;
+      const file = fileIn(project, p);
+      if (!file || !/\.use\s*\(/.test(file.text)) continue;
+      const facts = factsFor(file);
+      for (const mount of facts.mounts) {
+        for (const target of mountedFiles(project, file, facts, mount)) {
+          const list = project.mounts.get(target.path);
+          if (list) list.push({ file, facts, mount });
+          else project.mounts.set(target.path, [{ file, facts, mount }]);
+        }
+      }
+    }
+  }
+  return project.mounts.get(path) ?? [];
 }
 
 /** Finds what `chain` calls, in this file or through its imports. */

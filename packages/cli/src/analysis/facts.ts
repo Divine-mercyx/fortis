@@ -50,6 +50,19 @@ export type RouteFact = {
   fn: number | null;
   /** Names on the route: its handler and middleware. */
   refs: string[];
+  /** The router it's defined on: `hooks` in `hooks.post('/paystack', …)`. */
+  router?: string;
+};
+
+/** `app.use('/webhooks', verify, hooks)`: middleware, or another router, for everything under a path. */
+export type MountFact = {
+  line: number;
+  /** Empty when it applies to every path. */
+  path: string;
+  refs: string[];
+  /** Modules loaded in place: `app.use('/webhooks', require('./routes/webhooks'))`. */
+  modules: string[];
+  text: string;
 };
 
 /** A record loaded or changed by an ID. */
@@ -116,6 +129,7 @@ export type ImportFact = {
 export type FileFacts = {
   fns: FnFact[];
   routes: RouteFact[];
+  mounts: MountFact[];
   reads: RecordRead[];
   /** Lines of classes that serve any record to anyone: Django REST's `queryset = Wallet.objects.all()`. */
   exposures: { line: number; text: string }[];
@@ -134,6 +148,7 @@ export type FileFacts = {
 export const emptyFacts = (): FileFacts => ({
   fns: [],
   routes: [],
+  mounts: [],
   reads: [],
   exposures: [],
   calls: [],
