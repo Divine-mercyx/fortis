@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import useSWR, { useSWRConfig } from 'swr';
 
@@ -9,7 +10,7 @@ import { PLANS, PLAN_IDS, type PlanId } from '@fortis/shared';
 import { useSession } from '@/components/session';
 import { Modal, Skeleton, useToast } from '@/components/ui';
 import { api, fetcher } from '@/lib/api';
-import { naira } from '@/lib/format';
+import { naira, paidPlan } from '@/lib/format';
 
 type Price = { base: number; vat: number; total: number; credit?: number };
 type Payment = {
@@ -190,7 +191,51 @@ function PayButton({ plan, label, billing, primary = true }: { plan: 'core' | 'p
   );
 }
 
-function Checkout({ plan, billing, onClose }: { plan: 'core' | 'plus'; billing: Billing; onClose: () => void }) {
+/** Someone who chose a plan on the website arrives at /settings?plan=…: open the payment window for it. */
+export function ChosenPlan() {
+  const { org } = useSession();
+  const { data } = useBilling();
+  const router = useRouter();
+  const toast = useToast();
+  const [chosen, setChosen] = useState<{ plan: 'core' | 'plus'; isNew: boolean } | null>(null);
+  const read = useRef(false);
+
+  useEffect(() => {
+    if (read.current) return;
+    read.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const plan = paidPlan(params.get('plan'));
+    if (!plan) return;
+    // Out of the address bar, so a refresh or a shared link doesn't open it again.
+    window.history.replaceState(null, '', `${window.location.pathname}#billing`);
+    if (org.role === 'owner') setChosen({ plan, isNew: params.get('welcome') === '1' });
+    else toast('Only an owner can change the plan.', true);
+  }, [org.role, toast]);
+
+  if (!chosen || !data) return null;
+  const { plan, isNew } = chosen;
+  const close = () => {
+    setChosen(null);
+    if (isNew) router.push('/overview?welcome=1');
+  };
+  if (data.managed || RANK[data.plan]! >= RANK[plan]!) return null;
+  const stay = data.plan === 'free' ? (isNew ? 'Start on Free' : 'Stay on Free') : 'Cancel';
+  return createPortal(
+    data.ready ? (
+      <Checkout plan={plan} billing={data} onClose={close} cancelLabel={stay} />
+    ) : (
+      <Modal title={`${planName(plan)} is almost ready`} lead="Paying online isn't switched on yet. Your workspace works on its current plan until then." onClose={close}>
+        <div className="modal-actions">
+          <a className="btn btn-outline" href={`mailto:hello@fortiswatchdog.com?subject=${encodeURIComponent(planName(plan))}`}>Email us to start</a>
+          <button type="button" className="btn btn-primary" onClick={close}>{stay === 'Cancel' ? 'Close' : stay}</button>
+        </div>
+      </Modal>
+    ),
+    document.body,
+  );
+}
+
+function Checkout({ plan, billing, onClose, cancelLabel = 'Cancel' }: { plan: 'core' | 'plus'; billing: Billing; onClose: () => void; cancelLabel?: string }) {
   const { org } = useSession();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -225,7 +270,7 @@ function Checkout({ plan, billing, onClose }: { plan: 'core' | 'plus'; billing: 
         You'll pay on Paystack's page by card, bank transfer, USSD or bank. A card is kept by Paystack to renew each month; with a transfer we email you before the next month is due.
       </p>
       <div className="modal-actions">
-        <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-outline" onClick={onClose}>{cancelLabel}</button>
         <button className="btn btn-primary" disabled={busy} onClick={go}>{busy ? <span className="spinner" /> : null} Continue to Paystack</button>
       </div>
     </Modal>

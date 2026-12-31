@@ -8,7 +8,7 @@ import { Check, Plus, Users } from '@/components/icons';
 import { Words } from '@/components/motion';
 import { useSession } from '@/components/session';
 import { AlertsCard } from '@/components/alerts';
-import { BillingStatus, PaymentHistory, PlanCards } from '@/components/billing';
+import { BillingStatus, ChosenPlan, PaymentHistory, PlanCards } from '@/components/billing';
 import { SsoCard } from '@/components/sso';
 import { TwoFactorCard } from '@/components/two-factor';
 import { Empty, FormError, Modal, Skeleton, useToast } from '@/components/ui';
@@ -159,6 +159,7 @@ export default function SettingsPage() {
       <section className="card reveal" style={{ ['--d' as string]: '120ms' }}>
         <div className="card-head"><h3>Plans</h3><span className="small">Monthly, excluding VAT</span></div>
         <PlanCards />
+        <ChosenPlan />
       </section>
 
       {isAdmin ? <PaymentHistory /> : null}
