@@ -33,6 +33,9 @@ export const STATUS_LABEL: Record<string, string> = {
 export const naira = (kobo: number | null) =>
   kobo === null ? 'Custom' : `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 0 })}`;
 
+/** A plan people can pay for online, from a link's ?plan=. Anything else is ignored. */
+export const paidPlan = (value: string | null): 'core' | 'plus' | null => (value === 'core' || value === 'plus' ? value : null);
+
 /** Only same-site relative paths are allowed as a post-login destination. */
 export function safeNext(next: string | null) {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/overview';

@@ -53,9 +53,12 @@ export function SessionProvider({
 
   useEffect(() => {
     if (error instanceof ApiError && error.status === 401) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      // Keep the query too: it can hold the plan someone chose, or the payment Paystack just sent back.
+      router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
+      // Forget the "signed out" answer, or it would send them straight back here after they sign in.
+      void mutate(undefined, { revalidate: false });
     }
-  }, [error, pathname, router]);
+  }, [error, mutate, pathname, router]);
 
   // Anything but "signed out" means Fortis could not be reached.
   const down = Boolean(error) && !(error instanceof ApiError && error.status === 401);
