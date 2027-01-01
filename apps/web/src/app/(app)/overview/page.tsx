@@ -48,6 +48,11 @@ const ACTIVITY: Record<string, { label: string; icon: typeof Key }> = {
   'plan.extended': { label: 'Time added to your plan', icon: Shield },
   'member.updated': { label: 'Teammate details corrected', icon: Users },
   'user.password_reset': { label: 'Password changed', icon: Key },
+  'org.suspended': { label: 'Workspace suspended by Fortis', icon: Shield },
+  'org.reopened': { label: 'Workspace open again', icon: Shield },
+  'member.signed_out': { label: 'Teammate signed out everywhere', icon: Users },
+  'member.two_factor_link': { label: 'Lost phone help sent', icon: Key },
+  'user.two_factor_disabled': { label: 'Two-factor turned off', icon: Key },
   'org.renamed': { label: 'Workspace renamed', icon: Shield },
 };
 

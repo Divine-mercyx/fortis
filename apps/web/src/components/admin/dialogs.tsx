@@ -55,10 +55,10 @@ export function Dialog({ title, lead, save, onClose, onSubmit, children, danger 
   );
 }
 
-const Reason = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+const Reason = ({ value, onChange, example = 'Paid by transfer, invoice 104' }: { value: string; onChange: (v: string) => void; example?: string }) => (
   <label className="field">
     <span>Reason</span>
-    <input className="input" value={value} onChange={(e) => onChange(e.target.value)} minLength={5} maxLength={500} required placeholder="Paid by transfer, invoice 104" />
+    <input className="input" value={value} onChange={(e) => onChange(e.target.value)} minLength={5} maxLength={500} required placeholder={example} />
     <small className="hint">Kept in the staff record. The customer doesn't see it.</small>
   </label>
 );
@@ -209,6 +209,87 @@ export function EditPerson({ data, member, onClose, onSaved }: Common & { member
         </div>
       ) : null}
       <Reason value={reason} onChange={setReason} />
+    </Dialog>
+  );
+}
+
+/** Signing someone out everywhere, and helping them in after a lost phone. */
+export function HelpPerson({ data, member, onClose, onSaved }: Common & { member: Member }) {
+  const send = useSend();
+  const toast = useToast();
+  const [what, setWhat] = useState<'phone' | 'out'>(member.twoFactor ? 'phone' : 'out');
+  const [checked, setChecked] = useState(false);
+  const [reason, setReason] = useState('');
+  const phone = what === 'phone';
+  const first = member.name.split(' ')[0];
+  async function save() {
+    onSaved(await send<CustomerDetail>(`/v1/admin/customers/${data.customer.id}/members/${member.id}/${phone ? 'lost-phone' : 'sign-out'}`, { method: 'POST', body: { reason } }));
+    toast(phone ? `Link sent to ${member.email}` : `${first} is signed out`);
+  }
+  return (
+    <Dialog title={`Help ${member.name}`} save={phone ? 'Send the link' : 'Sign out everywhere'} onClose={onClose} onSubmit={save} disabled={phone && !checked}>
+      {member.twoFactor ? <Seg label="What happened" value={what} onChange={setWhat} options={[{ id: 'phone', label: 'Lost their 2FA phone' }, { id: 'out', label: 'Sign out everywhere' }]} /> : null}
+      {phone ? (
+        <>
+          <p className="small adm-say">We email {member.email} a link that turns off two-factor sign-in. It works once, for 24 hours. They still need their password, and nothing changes until they use it.</p>
+          <div className="adm-warn">
+            <strong>Check this is really them first.</strong>
+            <p>Ask if they still have a recovery code, which gets them in without this. Then call them, or ask something only they would know.</p>
+            <label className="check-line"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I checked it's really them</label>
+          </div>
+        </>
+      ) : <p className="small adm-say">Signs {first} out on every device, for example after a lost laptop. They can sign in again with their password. Project keys keep working.</p>}
+      <Reason value={reason} onChange={setReason} example={phone ? 'Lost phone, called back on the number we have' : 'Laptop stolen'} />
+    </Dialog>
+  );
+}
+
+export function Suspend({ data, onClose, onSaved }: Common) {
+  const send = useSend();
+  const toast = useToast();
+  const { customer: c, subscription: sub } = data;
+  const [note, setNote] = useState('');
+  const [notify, setNotify] = useState(true);
+  const [reason, setReason] = useState('');
+  async function save() {
+    onSaved(await send<CustomerDetail>(`/v1/admin/customers/${c.id}/suspend`, { method: 'POST', body: { note, notify, reason } }));
+    toast(`${c.name} is suspended`);
+  }
+  return (
+    <Dialog danger title={`Suspend ${c.name}?`} save="Suspend workspace" onClose={onClose} onSubmit={save}>
+      <p className="small adm-say">Nobody in it can use the dashboard, and its project keys stop working straight away. Nothing is deleted{sub ? ", and they aren't charged while it lasts" : ''}. You can reopen it any time.</p>
+      <label className="field"><span>Message to the customer (optional)</span><textarea className="textarea" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Your bank reversed the last payment. Reply to us to sort it out." /><small className="hint">They see this when they sign in, and in the email.</small></label>
+      <Reason value={reason} onChange={setReason} example="Payment reversed by their bank" />
+      <Notify value={notify} onChange={setNotify} />
+    </Dialog>
+  );
+}
+
+export function Reopen({ data, onClose, onSaved }: Common) {
+  const send = useSend();
+  const toast = useToast();
+  // Kept from when it opened: once saved, the customer is no longer suspended while this is still closing.
+  const [{ customer: c, subscription: sub, grant, suspended }] = useState(data);
+  const end = sub?.currentPeriodEnd ?? grant?.endsAt ?? null;
+  const missed = Boolean(end && new Date(end) > new Date(suspended!.at));
+  const [giveBack, setGiveBack] = useState(true);
+  const [notify, setNotify] = useState(true);
+  const [reason, setReason] = useState('');
+  async function save() {
+    onSaved(await send<CustomerDetail>(`/v1/admin/customers/${c.id}/reopen`, { method: 'POST', body: { giveBack, notify, reason } }));
+    toast(`${c.name} is open again`);
+  }
+  return (
+    <Dialog title={`Reopen ${c.name}?`} lead={`Suspended on ${day(suspended!.at)}.`} save="Reopen workspace" onClose={onClose} onSubmit={save}>
+      <p className="small adm-say">Everyone can use the dashboard again, and the project keys work again.</p>
+      {missed ? (
+        <div className="field">
+          <label className="check-line"><input type="checkbox" checked={giveBack} onChange={(e) => setGiveBack(e.target.checked)} />Add the time they missed to their plan</label>
+          {!giveBack && new Date(end!) < new Date() ? <small className="hint">Their plan reached its end while suspended, so {sub?.card && !sub.cancelAtPeriodEnd ? 'their card is charged' : 'it is handled as due'} at the next daily run.</small> : null}
+        </div>
+      ) : null}
+      <Reason value={reason} onChange={setReason} example="Payment sorted out" />
+      <Notify value={notify} onChange={setNotify} />
     </Dialog>
   );
 }

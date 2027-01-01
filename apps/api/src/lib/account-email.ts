@@ -11,8 +11,8 @@ import { sendEmail } from './mail';
  * to a server, so it stays out of logs and Referer headers.
  */
 
-export type TokenKind = 'verify' | 'reset';
-const LIFETIME_MS: Record<TokenKind, number> = { verify: 3 * 86_400_000, reset: 3_600_000 };
+export type TokenKind = 'verify' | 'reset' | 'two_factor';
+const LIFETIME_MS: Record<TokenKind, number> = { verify: 3 * 86_400_000, reset: 3_600_000, two_factor: 86_400_000 };
 /** Links per account per hour, so nobody's inbox can be flooded from the sign-in page. */
 const MAX_PER_HOUR = 3;
 
@@ -55,6 +55,25 @@ export async function sendPasswordReset(user: Account): Promise<boolean> {
     subject: 'Set a new Fortis password',
     lines: [`Hello ${firstName(user.name)},`, 'Use the button below to set a new password. It works once, for one hour.', "If you didn't ask for this, ignore this email. Your password hasn't changed."],
     button: { label: 'Set a new password', url: link('/reset', token) },
+  });
+}
+
+/**
+ * For someone who lost their phone and recovery codes. Staff only send this; the person turns it off from
+ * their own inbox and still needs their password, so staff can't get into an account with it.
+ */
+export async function sendTwoFactorOff(user: Account): Promise<boolean> {
+  if (!env.RESEND_API_KEY) return false;
+  const token = await newToken(user, 'two_factor');
+  if (!token) return false;
+  return sendEmail([user.email], {
+    subject: 'Turn off two-factor sign-in on your Fortis account',
+    lines: [
+      `Hello ${firstName(user.name)},`,
+      "You told us you lost the phone with your authenticator app. Use the button below to turn off two-factor sign-in, then sign in with your password and set it up on your new phone. It works once, for 24 hours.",
+      "If you didn't ask for this, don't use the button. Email security@fortiswatchdog.com straight away.",
+    ],
+    button: { label: 'Turn off two-factor', url: link('/two-factor-off', token) },
   });
 }
 

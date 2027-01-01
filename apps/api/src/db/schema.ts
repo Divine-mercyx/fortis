@@ -101,6 +101,10 @@ export const organizations = pgTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     plan: text('plan').notNull().default('free'),
+    /** Set while Fortis has suspended the workspace: nobody can use it, its keys are refused and nothing is charged. */
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    /** What its people are told about why. */
+    suspendedNote: text('suspended_note'),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('organizations_slug_key').on(t.slug)],
@@ -561,7 +565,7 @@ export const emailTokens = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    /** 'verify' or 'reset'. */
+    /** 'verify', 'reset' or 'two_factor'. */
     kind: text('kind').notNull(),
     /** The address it was sent to: a link stops working if the account's email changes. */
     email: text('email').notNull(),

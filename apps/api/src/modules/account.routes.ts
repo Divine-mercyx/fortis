@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { env } from '../config/env';
 import { db } from '../db/client';
-import { loginChallenges, memberships, sessions, users } from '../db/schema';
+import { loginChallenges, memberships, recoveryCodes, sessions, users } from '../db/schema';
 import { redeemToken, sendPasswordReset, sendVerification } from '../lib/account-email';
 import { audit } from '../lib/audit';
 import { AppError, badRequest } from '../lib/errors';
@@ -12,6 +12,7 @@ import { sendEmail, track } from '../lib/mail';
 import { sendWelcome } from '../lib/news';
 import { hashPassword } from '../lib/password';
 import { assertPasswordAllowed } from '../lib/sso';
+import { isStaffUser } from '../lib/staff';
 import { parse } from '../lib/validate';
 import { requireUser } from '../plugins/auth';
 
@@ -62,6 +63,27 @@ export async function accountRoutes(app: FastifyInstance) {
       }
     });
     track(sendEmail([user.email], { subject: 'Your Fortis password was changed', lines: ['Your password was just changed, and every device was signed out.', "If that wasn't you, email security@fortiswatchdog.com straight away."] }));
+    return { ok: true };
+  });
+
+  /** From a link Fortis sent to someone who lost their phone. Signs every device out; the password is still needed. */
+  app.post('/v1/auth/2fa/lost', { config: limited }, async (req) => {
+    const input = parse(verifyBody, req.body);
+    const redeemed = await redeemToken(input.token, 'two_factor');
+    const [user] = redeemed ? await db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, redeemed.userId)).limit(1) : [];
+    // Someone may have joined the staff since the link was sent. Staff always keep 2FA.
+    if (!user || user.email.toLowerCase() !== redeemed!.email.toLowerCase() || (await isStaffUser(user.id))) throw linkExpired('Email hello@fortiswatchdog.com for a new one.');
+    await db.transaction(async (tx) => {
+      await tx.update(users).set({ twoFactorSecret: null, twoFactorPendingSecret: null, twoFactorEnabledAt: null, twoFactorLastStep: null }).where(eq(users.id, user.id));
+      await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, user.id));
+      await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      await tx.delete(loginChallenges).where(eq(loginChallenges.userId, user.id));
+      req.user = { id: user.id, email: user.email, name: user.name };
+      for (const { orgId } of await tx.select({ orgId: memberships.orgId }).from(memberships).where(eq(memberships.userId, user.id))) {
+        await audit(tx, req, { orgId, action: 'user.two_factor_disabled', targetType: 'user', targetId: user.id, meta: { by: 'lost phone link' } });
+      }
+    });
+    track(sendEmail([user.email], { subject: 'Two-factor sign-in is now off', lines: ['Two-factor sign-in was just turned off on your account, and every device was signed out. Sign in with your password, then turn it on again in Settings.', "If that wasn't you, email security@fortiswatchdog.com straight away."] }));
     return { ok: true };
   });
 

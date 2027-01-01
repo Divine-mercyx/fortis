@@ -88,6 +88,9 @@ const RANK: Record<Role, number> = { owner: 4, admin: 3, developer: 2, viewer: 1
 export const roleAtLeast = (role: string, min: Role) =>
   (ROLES as readonly string[]).includes(role) && RANK[role as Role] >= RANK[min];
 
+/** A workspace Fortis has suspended is closed to its people and its keys until staff reopen it. */
+const suspended = () => forbidden('This workspace is suspended. Email hello@fortiswatchdog.com for help.', 'ORG_SUSPENDED');
+
 /**
  * Loads the org only if the signed-in user belongs to it with at least `min` role.
  * Non-members get 404 (not 403) so org IDs can't be probed.
@@ -95,12 +98,13 @@ export const roleAtLeast = (role: string, min: Role) =>
 export async function requireOrgRole(req: FastifyRequest, orgId: string, min: Role) {
   const user = requireUser(req);
   const [row] = await db
-    .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, plan: organizations.plan, role: memberships.role })
+    .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, plan: organizations.plan, suspendedAt: organizations.suspendedAt, role: memberships.role })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, user.id)))
     .limit(1);
   if (!row) throw notFound('Organisation not found.');
+  if (row.suspendedAt) throw suspended();
   if (!roleAtLeast(row.role, min)) throw forbidden(`This needs the ${min} role or higher.`, 'ROLE_REQUIRED');
   return { user, org: { id: row.id, name: row.name, slug: row.slug, plan: row.plan }, role: row.role as Role };
 }
@@ -119,6 +123,7 @@ export async function authenticateCli(req: FastifyRequest): Promise<CliAuth> {
       orgId: organizations.id,
       orgName: organizations.name,
       plan: organizations.plan,
+      suspendedAt: organizations.suspendedAt,
     })
     .from(projectTokens)
     .innerJoin(projects, eq(projects.id, projectTokens.projectId))
@@ -126,6 +131,8 @@ export async function authenticateCli(req: FastifyRequest): Promise<CliAuth> {
     .where(and(eq(projectTokens.tokenHash, sha256(token)), isNull(projectTokens.revokedAt)))
     .limit(1);
   if (!row) throw unauthorized('This Fortis key is invalid or has been revoked.', 'INVALID_KEY');
+  const { suspendedAt, ...auth } = row;
+  if (suspendedAt) throw suspended();
   await db.update(projectTokens).set({ lastUsedAt: new Date() }).where(eq(projectTokens.id, row.tokenId));
-  return row;
+  return auth;
 }

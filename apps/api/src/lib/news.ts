@@ -73,7 +73,7 @@ export async function runDueNews(now = new Date()): Promise<NewsReport> {
     const waiting = await db.execute(sql`
       select u.id, u.email, u.name, o.name as workspace from organizations o
       join memberships m on m.org_id = o.id and m.role = 'owner' join users u on u.id = m.user_id
-      where o.created_at between ${t}::timestamptz - interval '14 days' and ${t}::timestamptz - interval '3 days' and ${reachable}
+      where o.suspended_at is null and o.created_at between ${t}::timestamptz - interval '14 days' and ${t}::timestamptz - interval '3 days' and ${reachable}
         and not exists (select 1 from scans s where s.org_id = o.id)
         and not exists (select 1 from project_tokens k where k.org_id = o.id and k.last_used_at is not null)
         and not exists (select 1 from email_sends e where e.user_id = u.id and e.template = 'first_scan')
@@ -84,7 +84,7 @@ export async function runDueNews(now = new Date()): Promise<NewsReport> {
       select u.id, u.email, u.name, o.id as org_id, o.name as workspace, l.at from organizations o
       join lateral (select max(created_at) as at from scans s where s.org_id = o.id) l on true
       join memberships m on m.org_id = o.id and m.role = 'owner' join users u on u.id = m.user_id
-      where o.plan <> 'free' and l.at between ${t}::timestamptz - interval '60 days' and ${t}::timestamptz - interval '30 days' and ${reachable}
+      where o.suspended_at is null and o.plan <> 'free' and l.at between ${t}::timestamptz - interval '60 days' and ${t}::timestamptz - interval '30 days' and ${reachable}
         and not exists (select 1 from project_tokens k where k.org_id = o.id and k.last_used_at > ${t}::timestamptz - interval '30 days')
       order by l.at limit 200`);
     for (const p of silent.rows as (Person & { workspace: string; org_id: string; at: string })[]) {
@@ -110,7 +110,7 @@ export type Group = { kind: 'news' | 'service'; audience: string; people: 'owner
 const members = (g: Group) => sql`
   select distinct u.id, (u.email_verified_at is not null) as confirmed, (u.news_opt_out_at is not null) as opted_out
   from users u join memberships m on m.user_id = u.id join organizations o on o.id = m.org_id
-  where ${g.people === 'owners' ? sql`m.role = 'owner'` : sql`true`} and ${g.audience === 'everyone' ? sql`true` : sql`o.plan = ${g.audience}`}`;
+  where o.suspended_at is null and ${g.people === 'owners' ? sql`m.role = 'owner'` : sql`true`} and ${g.audience === 'everyone' ? sql`true` : sql`o.plan = ${g.audience}`}`;
 
 /** Who an announcement would reach, and who it leaves out. */
 export async function countGroup(g: Group) {

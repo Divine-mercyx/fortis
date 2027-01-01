@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { db } from '../db/client';
 import { organizations, planGrants } from '../db/schema';
@@ -17,7 +17,7 @@ export async function runDueGrants(now = new Date()): Promise<Report> {
   const due = await db
     .select()
     .from(planGrants)
-    .where(and(isNotNull(planGrants.endsAt), lte(planGrants.endsAt, new Date(now.getTime() + REMIND_BEFORE_MS))))
+    .where(and(sql`not exists (select 1 from ${organizations} where ${organizations.id} = ${planGrants.orgId} and ${organizations.suspendedAt} is not null)`, isNotNull(planGrants.endsAt), lte(planGrants.endsAt, new Date(now.getTime() + REMIND_BEFORE_MS))))
     .limit(200);
   for (const g of due) {
     try {
