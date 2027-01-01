@@ -3,19 +3,6 @@ import type { SVGProps } from 'react';
 type P = SVGProps<SVGSVGElement>;
 const base = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
-export const LogoMark = (p: P) => (
-  <svg viewBox="0 0 100 115" aria-hidden="true" {...p}>
-    <defs>
-      <linearGradient id="fortisShield" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#13955F" />
-        <stop offset="1" stopColor="#0B5D45" />
-      </linearGradient>
-    </defs>
-    <path d="M50 3 L93 19 V56 C93 83 74 101 50 112 C26 101 7 83 7 56 V19 Z" fill="url(#fortisShield)" />
-    <path d="M30 57 L45 72 L72 43" fill="none" stroke="#fff" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
 /** The three-walls mark: the "o" of the wordmark. Walls take the current colour; the core stays green. */
 export const WallsMark = (p: P) => (
   <svg viewBox="0 0 56 56" aria-hidden="true" {...p}>

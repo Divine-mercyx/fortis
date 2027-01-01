@@ -10,7 +10,7 @@ import { DOCS_URL, HELP_URL } from '@/lib/cli';
 import { initials } from '@/lib/format';
 
 import { Banners } from './banners';
-import { Alert, Book, Contrast, File, Folder, Help, Terminal, Home, Lock, LogoMark, Logout, Menu, Search, Settings, WallsMark } from './icons';
+import { Alert, Book, Contrast, File, Folder, Help, Terminal, Home, Lock, Logout, Menu, Search, Settings, WallsMark } from './icons';
 import { CommandPalette } from './palette';
 import { useSession } from './session';
 import { useToast } from './ui';
@@ -24,11 +24,11 @@ const NAV = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
+/** The Fortis wordmark, the same as on the website: the three-walls mark is its "o". */
 export function Logo({ light = false }: { light?: boolean }) {
   return (
-    <span className={`logo${light ? ' light' : ''}`}>
-      <LogoMark />
-      fortis
+    <span className={`logo${light ? ' light' : ''}`} role="img" aria-label="Fortis">
+      f<WallsMark />rtis
     </span>
   );
 }

@@ -340,8 +340,8 @@ h1, h2, h3, h4 { color: var(--ink); margin: 0; font-weight: 800; letter-spacing:
   .fc-3 { display: none; }
 }
 
-.logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 23px; letter-spacing: -.04em; color: var(--ink); }
-.logo svg { width: 26px; height: 30px; }
+.logo { display: inline-flex; align-items: baseline; font-weight: 800; font-size: 28px; line-height: 1; letter-spacing: -.02em; color: var(--ink); }
+.logo svg { width: .54em; height: .54em; margin: 0 .03em 0 .02em; flex: none; }
 .logo.light { color: #fff; }
 
 /* ==========================================================================
@@ -839,8 +839,6 @@ h1, h2, h3, h4 { color: var(--ink); margin: 0; font-weight: 800; letter-spacing:
 .ev-controls .select { width: auto; min-width: 160px; }
 .report { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 30px 80px rgba(11, 27, 51, .08); padding: 48px 56px; max-width: 980px; width: 100%; margin: 0 auto; color: var(--ink); font-size: 13px; }
 .rp-cover { border-bottom: 2px solid var(--ink); padding-bottom: 24px; margin-bottom: 28px; }
-.rp-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -.01em; color: var(--green); font-size: 15px; }
-.rp-brand svg { width: 22px; height: 22px; }
 .rp-cover h2 { font-family: var(--font-display, inherit); font-size: 34px; line-height: 1.1; margin: 18px 0 6px; letter-spacing: -.02em; }
 .rp-org { font-size: 16px; font-weight: 700; color: var(--ink-2); margin: 0 0 18px; }
 .rp-meta { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; margin: 0; }
