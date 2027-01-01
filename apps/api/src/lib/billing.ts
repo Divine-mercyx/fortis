@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { and, desc, eq, inArray, like, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, like, lte, ne, or, sql } from 'drizzle-orm';
 
 import { PLANS, isPlanId, type PlanId } from '@fortis/shared';
 
@@ -176,7 +176,7 @@ export async function presentBilling(orgId: string, plan: string) {
       })
       .from(billingPayments)
       .leftJoin(users, eq(users.id, billingPayments.createdBy))
-      .where(and(eq(billingPayments.orgId, orgId), sql`${billingPayments.status} <> 'pending' or ${billingPayments.createdAt} > now() - interval '1 day'`))
+      .where(and(eq(billingPayments.orgId, orgId), or(ne(billingPayments.status, 'pending'), gt(billingPayments.createdAt, new Date(Date.now() - DAY)))))
       .orderBy(desc(billingPayments.createdAt))
       .limit(24),
   ]);
