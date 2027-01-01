@@ -1,8 +1,8 @@
 {
   "name": "fortis-watchdog",
-  "version": "0.1.0-beta.13",
+  "version": "0.1.0-beta.14",
   "description": "Fortis: fintech security checks on every push, for African fintech teams.",
-  "homepage": "https://fortis.dev",
+  "homepage": "https://www.fortiswatchdog.com",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Divine-mercyx/fortis.git",
@@ -56,7 +56,8 @@
     "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "undici": "^6.29.1",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "yaml": "2.8.1"
   },
   "publishConfig": {
     "access": "public",

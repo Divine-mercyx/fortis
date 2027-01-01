@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "build": "node init && vite build", // @hit
+    "dev": "vite"
+  }
+}

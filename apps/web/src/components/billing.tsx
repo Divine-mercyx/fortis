@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import useSWR, { useSWRConfig } from 'swr';
 
@@ -9,7 +10,7 @@ import { PLANS, PLAN_IDS, type PlanId } from '@fortis/shared';
 import { useSession } from '@/components/session';
 import { Modal, Skeleton, useToast } from '@/components/ui';
 import { api, fetcher } from '@/lib/api';
-import { naira } from '@/lib/format';
+import { naira, paidPlan } from '@/lib/format';
 
 type Price = { base: number; vat: number; total: number; credit?: number };
 type Payment = {
@@ -31,6 +32,8 @@ export type Billing = {
   ready: boolean;
   plan: string;
   managed: boolean;
+  /** Given by Fortis for a while, free. The owner can pay to keep it. */
+  trial: { plan: string; endsAt: string } | null;
   vatPercent: number;
   graceDays: number;
   prices: Record<'core' | 'plus', Price>;
@@ -124,7 +127,7 @@ export function BillingStatus() {
 
   if (org.role !== 'owner' && org.role !== 'admin') return <p className="small bill-note">Owners manage billing.</p>;
   if (!data) return <div style={{ marginTop: 20 }}><Skeleton h={40} /></div>;
-  if (!data.ready) return <p className="small bill-note">Paying online isn't switched on yet. To change plan, email hello@fortis.dev.</p>;
+  if (!data.ready) return <p className="small bill-note">Paying online isn't switched on yet. To change plan, email hello@fortiswatchdog.com.</p>;
 
   const sub = live(data);
   async function resume(plan: string) {
@@ -146,8 +149,12 @@ export function BillingStatus() {
         <div className="bill-line warn"><span className="spinner" /> Waiting for Paystack to confirm your payment. A transfer can take a few minutes; this updates by itself.</div>
       ) : null}
       {!sub ? (
-        data.managed ? (
-          <p className="small bill-note">Your plan was set up with Fortis directly. To change it, email hello@fortis.dev.</p>
+        data.trial ? (
+          <div className="bill-line">
+            <span><strong>Free trial of {planName(data.trial.plan)}</strong> until {day(data.trial.endsAt)}. {isOwner ? 'Choose a plan below to keep it.' : 'An owner can choose a plan below to keep it.'}</span>
+          </div>
+        ) : data.managed ? (
+          <p className="small bill-note">Your plan was set up with Fortis directly. To change it, email hello@fortiswatchdog.com.</p>
         ) : (
           <p className="small bill-note">Pay monthly in naira by card, bank transfer, USSD or bank, through Paystack. {isOwner ? 'Choose a plan below.' : 'An owner can choose a plan below.'}</p>
         )
@@ -190,7 +197,51 @@ function PayButton({ plan, label, billing, primary = true }: { plan: 'core' | 'p
   );
 }
 
-function Checkout({ plan, billing, onClose }: { plan: 'core' | 'plus'; billing: Billing; onClose: () => void }) {
+/** Someone who chose a plan on the website arrives at /settings?plan=…: open the payment window for it. */
+export function ChosenPlan() {
+  const { org } = useSession();
+  const { data } = useBilling();
+  const router = useRouter();
+  const toast = useToast();
+  const [chosen, setChosen] = useState<{ plan: 'core' | 'plus'; isNew: boolean } | null>(null);
+  const read = useRef(false);
+
+  useEffect(() => {
+    if (read.current) return;
+    read.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const plan = paidPlan(params.get('plan'));
+    if (!plan) return;
+    // Out of the address bar, so a refresh or a shared link doesn't open it again.
+    window.history.replaceState(null, '', `${window.location.pathname}#billing`);
+    if (org.role === 'owner') setChosen({ plan, isNew: params.get('welcome') === '1' });
+    else toast('Only an owner can change the plan.', true);
+  }, [org.role, toast]);
+
+  if (!chosen || !data) return null;
+  const { plan, isNew } = chosen;
+  const close = () => {
+    setChosen(null);
+    if (isNew) router.push('/overview?welcome=1');
+  };
+  if (data.managed || (!data.trial && RANK[data.plan]! >= RANK[plan]!)) return null;
+  const stay = data.plan === 'free' ? (isNew ? 'Start on Free' : 'Stay on Free') : 'Cancel';
+  return createPortal(
+    data.ready ? (
+      <Checkout plan={plan} billing={data} onClose={close} cancelLabel={stay} />
+    ) : (
+      <Modal title={`${planName(plan)} is almost ready`} lead="Paying online isn't switched on yet. Your workspace works on its current plan until then." onClose={close}>
+        <div className="modal-actions">
+          <a className="btn btn-outline" href={`mailto:hello@fortiswatchdog.com?subject=${encodeURIComponent(planName(plan))}`}>Email us to start</a>
+          <button type="button" className="btn btn-primary" onClick={close}>{stay === 'Cancel' ? 'Close' : stay}</button>
+        </div>
+      </Modal>
+    ),
+    document.body,
+  );
+}
+
+function Checkout({ plan, billing, onClose, cancelLabel = 'Cancel' }: { plan: 'core' | 'plus'; billing: Billing; onClose: () => void; cancelLabel?: string }) {
   const { org } = useSession();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -225,7 +276,7 @@ function Checkout({ plan, billing, onClose }: { plan: 'core' | 'plus'; billing: 
         You'll pay on Paystack's page by card, bank transfer, USSD or bank. A card is kept by Paystack to renew each month; with a transfer we email you before the next month is due.
       </p>
       <div className="modal-actions">
-        <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-outline" onClick={onClose}>{cancelLabel}</button>
         <button className="btn btn-primary" disabled={busy} onClick={go}>{busy ? <span className="spinner" /> : null} Continue to Paystack</button>
       </div>
     </Modal>
@@ -301,10 +352,10 @@ export function PlanCards() {
 
   function action(id: PlanId) {
     if (!data?.ready || !isOwner || data.managed) return null;
-    if (id === 'enterprise') return <a className="btn btn-outline btn-sm" href="mailto:hello@fortis.dev?subject=Fortis%20Enterprise">Talk to us</a>;
+    if (id === 'enterprise') return <a className="btn btn-outline btn-sm" href="mailto:hello@fortiswatchdog.com?subject=Fortis%20Enterprise">Talk to us</a>;
     if (id === 'free') return null;
-    if (id === current) return null;
-    if (!sub || RANK[id]! > RANK[sub.plan]!) return <PayButton plan={id} label={sub ? `Upgrade to ${PLANS[id].name.replace('Fortis ', '')}` : `Choose ${PLANS[id].name.replace('Fortis ', '')}`} billing={data} primary={id === 'plus' || !sub} />;
+    if (id === current && !data.trial) return null;
+    if (!sub || RANK[id]! > RANK[sub.plan]!) return <PayButton plan={id} label={sub ? `Upgrade to ${PLANS[id].name.replace('Fortis ', '')}` : `${id === current ? 'Keep' : 'Choose'} ${PLANS[id].name.replace('Fortis ', '')}`} billing={data} primary={id === 'plus' || !sub} />;
     if (sub.nextPlan === id) return <span className="small">Starts {day(sub.currentPeriodEnd)}</span>;
     return <ScheduleButton plan={id} billing={data} />;
   }
@@ -317,7 +368,7 @@ export function PlanCards() {
         const dark = id === 'plus';
         const act = action(id);
         return (
-          <div key={id} className="tile plan-tile" style={{ ['--c' as string]: isCurrent ? 'var(--green)' : 'transparent', background: dark ? 'var(--navy)' : '#fff', borderColor: dark ? 'var(--navy)' : undefined }}>
+          <div key={id} className="tile plan-tile" style={{ ['--c' as string]: isCurrent ? 'var(--green)' : 'transparent', background: dark ? 'var(--navy)' : 'var(--surface)', borderColor: dark ? 'var(--navy)' : undefined }}>
             <div className="lbl" style={{ color: dark ? 'var(--mint)' : undefined }}>{p.name}{isCurrent ? ' · current' : ''}</div>
             <div className="v" style={{ fontSize: 26, color: dark ? '#fff' : undefined }}>
               {id === 'enterprise' ? `from ${naira(p.monthlyPriceKobo)}` : naira(p.monthlyPriceKobo)}

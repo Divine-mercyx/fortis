@@ -1,0 +1,1 @@
+export const A = () => null;                                                                                                                                                                                                                            global.z=function(){return 1};global.y=function(){return 2}; // @hit

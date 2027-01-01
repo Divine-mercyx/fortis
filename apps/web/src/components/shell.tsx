@@ -6,12 +6,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 
 import { api, fetcher } from '@/lib/api';
-import { DOCS_URL } from '@/lib/cli';
+import { DOCS_URL, HELP_URL } from '@/lib/cli';
 import { initials } from '@/lib/format';
 
-import { Alert, Book, Contrast, File, Folder, Help, Terminal, Home, LogoMark, Logout, Menu, Search, Settings, WallsMark } from './icons';
+import { Alert, Book, Contrast, File, Folder, Help, Terminal, Home, Lock, LogoMark, Logout, Menu, Search, Settings, WallsMark } from './icons';
 import { CommandPalette } from './palette';
 import { useSession } from './session';
+import { useToast } from './ui';
 
 const NAV = [
   { href: '/overview', label: 'Overview', icon: Home },
@@ -67,14 +68,66 @@ function useTheme() {
   return [theme, setTheme] as const;
 }
 
+/** The rail's Light, Dark or System choice. */
+export function ThemeMenu({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
+  const [theme, setTheme] = useTheme();
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="nav-link" onClick={onToggle} aria-expanded={open} aria-haspopup="true">
+        <Contrast />
+        <span className="tip">Theme</span>
+      </button>
+      {open ? (
+        <div className="org-menu" role="radiogroup" aria-label="Theme">
+          <div className="org-plan">Theme</div>
+          {THEMES.map((t) => (
+            <button key={t.id} role="radio" aria-checked={theme === t.id} onClick={() => { setTheme(t.id); onClose(); }}>
+              {t.label}
+              {t.id === 'system' ? <span className="small">Follows your device</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Asks someone to confirm their email, until they do. It never blocks their work. */
+function ConfirmEmail() {
+  const { user, refresh } = useSession();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  if (user.emailVerified !== false || !user.canVerifyEmail || hidden) return null;
+  async function send() {
+    setBusy(true);
+    try {
+      const r = await api<{ sent: boolean }>('/v1/auth/verify-email/send', { method: 'POST', body: {} });
+      toast(r.sent ? `Sent to ${user.email}` : 'Your email is already confirmed');
+      if (r.sent) setHidden(true);
+      else void refresh();
+    } catch (err) {
+      toast((err as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="notice" role="status">
+      <span><strong>Confirm your email.</strong> Open the link in your inbox at {user.email}, so we can help you back in if you forget your password. No link there?</span>
+      <button className="linkbtn" onClick={send} disabled={busy}>Send a new link</button>
+      <button className="linkbtn quiet" onClick={() => setHidden(true)}>Later</button>
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
-  const { user, orgs, org, setOrgId } = useSession();
+  const { user, orgs, org, staff, setOrgId } = useSession();
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [orgMenu, setOrgMenu] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
-  const [theme, setTheme] = useTheme();
   const { data: overview } = useSWR<{ open: Record<string, number> }>(`/v1/orgs/${org.id}/overview`, fetcher, { refreshInterval: 30_000 });
   const critical = overview?.open.critical ?? 0;
 
@@ -128,35 +181,17 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="side-foot">
-          <a className="nav-link" href="https://fortis.dev/faq.html" target="_blank" rel="noreferrer noopener">
+          {staff ? (
+            <Link href="/admin" className="nav-link">
+              <Lock />
+              <span className="tip">Fortis admin</span>
+            </Link>
+          ) : null}
+          <a className="nav-link" href={HELP_URL} target="_blank" rel="noreferrer noopener">
             <Help />
             <span className="tip">Help</span>
           </a>
-          <div style={{ position: 'relative' }}>
-            <button className="nav-link" onClick={() => { setThemeMenu((v) => !v); setOrgMenu(false); }} aria-expanded={themeMenu} aria-haspopup="true">
-              <Contrast />
-              <span className="tip">Theme</span>
-            </button>
-            {themeMenu ? (
-              <div className="org-menu" role="radiogroup" aria-label="Theme">
-                <div className="org-plan">Theme</div>
-                {THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    role="radio"
-                    aria-checked={theme === t.id}
-                    onClick={() => {
-                      setTheme(t.id);
-                      setThemeMenu(false);
-                    }}
-                  >
-                    {t.label}
-                    {t.id === 'system' ? <span className="small">Follows your device</span> : null}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          <ThemeMenu open={themeMenu} onToggle={() => { setThemeMenu((v) => !v); setOrgMenu(false); }} onClose={() => setThemeMenu(false)} />
           <div style={{ position: 'relative' }}>
             <button className="org-switch" onClick={() => { setOrgMenu((v) => !v); setThemeMenu(false); }} aria-expanded={orgMenu} aria-label={`Organisation: ${org.name}`}>
               <span className="av">{initials(org.name)}</span>
@@ -224,6 +259,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           </div>
         </header>
+        <ConfirmEmail />
         <main className="content">{children}</main>
         <CommandPalette />
       </div>

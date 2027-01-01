@@ -4,15 +4,16 @@ This is the status of the CLI roadmap tracked in [issue #4](https://github.com/D
 
 **Status on 2026-11-10:** all 35 items are built and merged. What remains is setup that only an owner can do: repository settings, store accounts, signing certificates and a tagged release. It is listed under [What's left, and who does it](#whats-left-and-who-does-it).
 
-## Where the CLI stands (0.1.0-beta.13)
+## Where the CLI stands (0.1.0-beta.14)
 
-New in beta.13: Linux binaries, wheels and the Docker image run on glibc 2.28 again (Debian 12, Ubuntu 22.04); Bun lockfiles; Mono, Dojah, Africa's Talking, Korapay and BudPay keys named; secrets read inside notebooks, PEM keys in JSON, base64 values and Kubernetes Secrets; and `fortis scan --verify`.
+New in beta.14, once it's tagged: the Infrastructure and Mobile packs, account-takeover checks in every supported language, the money checks in Go, C#, PHP, Java and Kotlin, `fortis exposure`, `fortis scan --resolve` and `--terraform-plan`, keys named for providers with no key format, release gates, and the hidden-code checks on Enterprise (SUP-OBF-001 to SUP-OBF-006, and `--all-branches`). beta.13 (2026-11-10) is the latest release until then.
 
 - **Secrets:** checked in any file. Covers payment keys (Stripe, Paystack, Flutterwave, Monnify, SeerBit, OPay, Squad), cloud, SaaS and registry tokens, and passwords in database and broker URLs.
 - **Dependencies:** lockfiles for JavaScript, PHP, Python, Java, Kotlin, Scala, Go, .NET, Ruby, Rust, Dart, Swift, Elixir, Erlang, Haskell and R are checked against OSV. Findings show the fixed version and the upgrade command.
 - **Supply chain:** Docker base images and GitHub Actions.
-- **Infrastructure (unreleased):** its own free rule pack and dashboard tab. Terraform (AWS, Google Cloud, Azure), Kubernetes and Docker Compose files that open admin or database ports to the internet, make storage public, give a database a public address, or put a database on a public load balancer.
-- **Fintech code rules:** JavaScript, TypeScript and Python on syntax trees. All ten checks also run in Go, C#, PHP, Java and Kotlin, on line patterns.
+- **Infrastructure:** its own free rule pack and dashboard tab. Terraform (AWS, Google Cloud, Azure) and Terraform plans, Kubernetes, Helm, Docker Compose, CloudFormation and SAM, Pulumi, and Bicep and ARM files that open admin or database ports to the internet, make storage public, give a database a public address, or put a database on a public load balancer.
+- **Mobile:** a free rule pack for Android, iOS, Expo, React Native and Flutter: server secrets in the app, weakened TLS, and no certificate pinning.
+- **Fintech code rules:** JavaScript, TypeScript and Python on syntax trees. All ten checks, the account-takeover checks and the money checks also run in Go, C#, PHP, Java and Kotlin.
 - **`fortis test` and `fortis access`:** test a running app. Access checks cover writes, GraphQL, and Postman or HAR imports. ZAP runs with or without Docker.
 - **Pre-push hook:** works with npm, pnpm, Yarn, Bun, pip, uv, Poetry, a global install, or no Node, in every Windows shell.
 - **Distribution:** npm, standalone binaries (Alpine too), a Docker image, a GitHub Action, and `fortis update`.
@@ -93,21 +94,23 @@ The code for each of these is merged. Each one waits on an account, a setting or
 
 | What | Who | State |
 |---|---|---|
-| Push the tag `cli-v0.1.0-beta.13`. This builds the binaries, the GitHub release, the Docker image, PyPI wheels, npm and the attestations | A maintainer who can push tags | Not done. beta.12 is on GitHub, PyPI and npm, but its Docker image failed (its Linux binary needed glibc 2.38), so beta.13 is the first with an image |
+| Release beta.14 (#80): once the nightly run passes again (#118), date the changelog heading, then push the tag `cli-v0.1.0-beta.14` on the merged commit. Check the release run, then try npm, pip, the curl installer, Docker and the GitHub Action on a clean machine | A maintainer who can push tags | Not done. The version, changelog and install examples are set |
+| Push the tag `cli-v0.1.0-beta.13`. This builds the binaries, the GitHub release, the Docker image, PyPI wheels, npm and the attestations | A maintainer who can push tags | Done on 2026-11-11: the release run passed, and the GitHub release has every binary, `install.sh` and `SHA256SUMS` |
+| Make the container package `ghcr.io/divine-mercyx/fortis` public: the package's settings on GitHub → Change visibility → Public. A first push to ghcr.io is private, so `docker run` and the GitLab and Bitbucket templates, which run in the image, can't pull it | `Divine-mercyx`, as the package's owner | Private on 2026-11-16: ghcr.io refuses an anonymous pull, and the package page isn't public |
 | npm: package → Settings → Trusted publishing → GitHub Actions, repository `Divine-mercyx/fortis`, workflow `release-cli.yml` | `divine-fortis`, the only npm maintainer | Not proven. The last three release runs failed, and beta.12 has no release run |
 | PyPI: add a pending publisher for `fortis-watchdog`, same repository and workflow, environment `pypi` | Whoever will own the project on pypi.org | Not done. The project doesn't exist, so `pip install fortis-watchdog` fails |
 | After the tag: try each install, and check Gatekeeper on macOS and SmartScreen on Windows | A maintainer | Waits on the tag |
 
 ### Package managers and signing
 
-Each step is skipped with a notice, and doesn't fail the release, until its secret or repository exists.
+Each step is skipped with a notice, and doesn't fail the release, until its secret or repository exists. Signing is the exception: a platform with only some of its secrets set, or one that's malformed, fails the release before anything is built, so a half-finished setup can't ship unsigned binaries. The run's summary says whether each binary is signed.
 
 | What | Who | State |
 |---|---|---|
 | Create public repositories `Divine-mercyx/homebrew-tap` and `Divine-mercyx/scoop-bucket`. They can be empty: the release makes the first commit, on `main`. A fine-grained `PACKAGE_REPOS_TOKEN` can only be limited to them once they exist | `Divine-mercyx` | Not done: neither existed on 2026-11-17. After each release, the workflow runs the README's `brew install` on macOS and Linux and `scoop install` on Windows, and fails unless each gives the new version |
-| Settings → Environments: create `release`, limited to `cli-v*` tags. Add `PACKAGE_REPOS_TOKEN` (can push to both repositories above) and `WINGET_TOKEN` (classic token, `public_repo` scope) | `Divine-mercyx`, as admin | Not done. The repository has no environments |
-| Join the Apple Developer Program, create a Developer ID Application certificate and an App Store Connect API key, and add the five `APPLE_*` secrets | Whoever can sign up for the company | Not visible from outside |
-| Buy a Windows code-signing certificate, and add `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` | Whoever can buy it for the company | Not visible from outside |
+| Settings → Environments: limit `release` to `cli-v*` tags. Add `PACKAGE_REPOS_TOKEN` (can push to both repositories above) and `WINGET_TOKEN` (classic token, `public_repo` scope) | `Divine-mercyx`, as admin | On 2026-11-16, `release` existed but had no secrets and no deployment rule, so a workflow on any branch could use it |
+| Join the Apple Developer Program as an organisation (needs a D-U-N-S number), create a Developer ID Application certificate and an App Store Connect API key, and add the five `APPLE_*` secrets to `release` | Whoever can sign up for the company | Not done: `release` had no secrets on 2026-11-16 |
+| Choose a Windows code-signing route, buy the certificate, and add its secrets to `release`. Since June 2023, a new certificate's private key must stay on a hardware token or a cloud signing service, so most CAs no longer give out a PFX file. The workflow signs with `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD`; a cloud service needs its own signing step, added once it's chosen | Whoever can buy it for the company, then anyone | Not done: `release` had no secrets on 2026-11-16 |
 
 Microsoft reviews the first winget pull request by hand, so `winget install` works once that is accepted.
 
@@ -116,18 +119,18 @@ Microsoft reviews the first winget pull request by hand, so `winget install` wor
 | What | Who | State |
 |---|---|---|
 | Create a publisher on the VS Code Marketplace, and an account and namespace on Open VSX | Whoever owns the brand | Not done |
-| Set `publisher` in `packages/vscode/package.json` to that ID | Anyone, once the ID exists | Still the placeholder `fortis` |
-| Add the secrets `VSCE_PAT` and `OVSX_PAT`, then push the tag `vscode-v0.1.0` | `Divine-mercyx`, as admin | Not done. The release workflow has never run |
+| Set `publisher` in `packages/vscode/package.json` to that ID | Anyone, once the ID exists | Still the placeholder `fortis`. On 2026-11-16 that ID was free in both stores, so it can stay if it's the one registered |
+| Add the secrets `VSCE_PAT` and `OVSX_PAT`, then push the tag `vscode-v0.1.0` | `Divine-mercyx`, as admin | Not done. The release workflow has never run. It now fails if a secret is missing, creates the Open VSX namespace, and passes only once both stores list the version |
 
 ### Repository settings
 
 | What | Who | State |
 |---|---|---|
-| Turn on private vulnerability reporting. `SECURITY.md` sends reporters there | `Divine-mercyx`, as admin | Off |
-| Turn on secret scanning with push protection, and Dependabot alerts | `Divine-mercyx`, as admin | Not visible without admin access. No Dependabot pull request has been opened yet |
-| Require approval before outside contributors' workflows run | `Divine-mercyx`, as admin | Not visible without admin access |
-| Protect the default branch: require a pull request and the `check` job | `Divine-mercyx`, as admin | Not protected |
-| Protect `cli-v*` tags | `Divine-mercyx`, as admin | Not visible without admin access |
+| Turn on private vulnerability reporting (Settings → Code security). `SECURITY.md` sends reporters there | `Divine-mercyx`, as admin | Off on 2026-11-16: the API reports it disabled, so a reporter has no private way in |
+| Turn on secret scanning with push protection, and Dependabot alerts (Settings → Code security). Dependabot security updates are optional | `Divine-mercyx`, as admin | Not visible without admin access. No Dependabot pull request has been opened yet |
+| Require approval before outside contributors' workflows run (Settings → Actions → General) | `Divine-mercyx`, as admin | Not visible without admin access |
+| Protect the default branch (Settings → Rules): require a pull request and the `check` job, and block force-pushes and deletion | `Divine-mercyx`, as admin | Not protected on 2026-11-16: no ruleset and no branch protection |
+| Protect `cli-v*` and `vscode-v*` tags (Settings → Rules): only maintainers may create, change or delete them, since pushing one publishes a release | `Divine-mercyx`, as admin | No ruleset on 2026-11-16, so anyone with write access can push one |
 | Rename `claude/pensive-hawking-w00waj` to `main`, and point the Render API and dashboard services at it. Then replace the old name in `CONTRIBUTING.md` and `.github/workflows/e2e.yml` | `Divine-mercyx`, as admin, then anyone | Not renamed |
 
 ### Now that #61 to #64 are merged
@@ -136,15 +139,15 @@ Microsoft reviews the first winget pull request by hand, so `winget install` wor
 |---|---|
 | #62: run migration `0002_secret_status.sql` with `pnpm db:migrate` when the API deploys. Until then the API accepts `secretStatus` but can't store it | Whoever deploys the API |
 | #64: for any provider it leaves unnamed, add a link to its key documentation, or a revoked key, to issue #7. Confirm the Africa's Talking key length the same way | A maintainer |
-| Done: 0.1.0-beta.13 is set in `packages/cli/package.json` and the changelog is dated. Push the tag to release it | Whoever releases |
+| 0.1.0-beta.14 is set in `packages/cli/package.json`. Change the changelog heading from "(unreleased)" to the release date, then push the tag | Whoever releases |
 
 ### Checks to run once
 
 | What | Who |
 |---|---|
-| Run each CI template in a sample repository: GitHub Actions, GitLab, Bitbucket, Azure DevOps, Jenkins, CircleCI, Buildkite. The variables each one needs are in the CLI docs under "Other CI systems" | Whoever holds an account on that system |
+| Run each CI template once in a sample repository with a critical finding: GitHub Actions, GitLab, Bitbucket, Azure DevOps, Jenkins, CircleCI, Buildkite. Check that the scan runs, the job fails, and the report (and on GitHub and GitLab the comment) appears where the CLI docs say under "Other CI systems". `tests/ci-templates-run.test.ts` already runs each template's own commands with that system's variables; what's left is the system accepting the file and showing the report. GitLab and Bitbucket wait on the public image above | Whoever holds an account on that system |
 | Run the `false-positive-shapes` export against production. It needs `DATABASE_URL`, so the nightly job doesn't run it | Whoever has production database access |
-| Confirm the nightly accuracy run starts on its schedule (02:30 UTC) and can open an issue | `Divine-mercyx`. It has only run on pull requests so far |
+| See a scheduled nightly run close its own issue. Scheduled runs have started on their own every day since 2026-11-10 and passed since 2026-11-14, but GitHub starts them late: between 08:05 and 10:10 UTC, not the 02:30 the cron asks for. Scheduled failures opened #66 and #74, and the report step closed #74 when a manual run passed. No scheduled pass has had an open issue to close yet | `Divine-mercyx`. To see it sooner, open an issue titled `Nightly accuracy run is failing` by hand: the next scheduled pass closes it |
 
 ## Known gaps
 

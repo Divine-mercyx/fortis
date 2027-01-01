@@ -58,7 +58,7 @@ type TwoFactorUser = { id: string; twoFactorSecret: string | null; twoFactorLast
  * Checks an authenticator code or an unused recovery code for a user with 2FA on, and records its use.
  * Returns how it was proven, or null. Runs inside the caller's transaction.
  */
-async function checkSecondFactor(tx: DbOrTx, user: TwoFactorUser, code: string): Promise<'totp' | 'recovery' | null> {
+export async function checkSecondFactor(tx: DbOrTx, user: TwoFactorUser, code: string): Promise<'totp' | 'recovery' | null> {
   if (!user.twoFactorSecret) return null;
   if (looksLikeTotp(code)) {
     const step = verifyTotp(open(user.twoFactorSecret), code, Date.now(), user.twoFactorLastStep);
@@ -87,7 +87,7 @@ export async function startLoginChallenge(userId: string): Promise<string> {
   return token;
 }
 
-async function loadUser(userId: string) {
+export async function loadUser(userId: string) {
   const [user] = await db
     .select({
       id: users.id,
@@ -143,7 +143,7 @@ export async function twoFactorRoutes(app: FastifyInstance) {
       throw invalidCode();
     }
     await assertPasswordAllowed(user.email);
-    await startSession(req, reply, user.id);
+    await startSession(req, reply, user.id, { secondFactor: true });
     const left = how === 'recovery' ? await recoveryCodesLeft(user.id) : undefined;
     return {
       user: { id: user.id, email: user.email, name: user.name, twoFactorEnabled: true },

@@ -1,6 +1,6 @@
 # fortis-watchdog
 
-Fintech security checks on every push, from [Fortis](https://fortis.dev). Docs: [fortis.dev/docs](https://fortis.dev/docs.html).
+Fintech security checks on every push, from [Fortis](https://www.fortiswatchdog.com). Docs: [fortiswatchdog.com/docs](https://www.fortiswatchdog.com/docs.html).
 
 ## Install
 
@@ -68,6 +68,7 @@ Once a day, Fortis checks GitHub for a newer release and prints a notice if ther
 | Secrets | Paystack / Flutterwave / Monnify / Korapay / BudPay / SeerBit / OPay / Squad secret keys; Mono and Dojah secret keys; Africa's Talking and Infobip API keys; keys for Termii, Smile ID, Prembly, VerifyMe, Youverify, Anchor, Sudo, Paga, Remita, Okra and Moniepoint, which publish no key format, named from the setting they're assigned to; private keys, AWS, GitHub, Slack, Google and Fortis keys; database passwords, SaaS and registry tokens (SendGrid, Slack, OpenAI, Anthropic, npm, PyPI…) in connection URLs, JDBC URLs and .NET connection strings; random-looking hard-coded secrets, including unquoted values in `.env`, `.properties` and YAML files. Also read: Jupyter notebook cells and their outputs, PEM keys on one line inside JSON, base64-encoded keys, and the values of Kubernetes `Secret` manifests | Any | Free |
 | Dependencies | Known vulnerabilities, from [OSV](https://osv.dev) | See below | Free |
 | Dependencies (supply chain) | Docker base images with no tag or `latest`, not pinned by digest, or end-of-life; third-party GitHub Actions not pinned to a commit; `pull_request_target` workflows that run the pull request's code | Dockerfiles and GitHub Actions workflows | Free |
+| Hidden code (supply chain) | An obfuscated loader that downloads code from a blockchain and runs it (the PolinRider worm), code placed after 50 or more blanks on a line, build configs (`app.config.js`, `webpack.config.js`, `postcss.config.*` and so on) with a very long line, `eval` or a network module, invisible Unicode, files that run code when a folder is opened or a package is installed (`.vscode/tasks.json`, `binding.gyp`, `package.json` scripts, dropper scripts), and "font" files that are really text | JavaScript, TypeScript and the files named | Enterprise |
 | Infrastructure | Firewall rules that open SSH, Remote Desktop, databases, caches or cluster APIs to the whole internet; public storage buckets; databases with a public address; Kubernetes services that put a database on a public load balancer or node port; Compose files that publish a database port on every interface | Terraform (AWS, Google Cloud, Azure; variables, locals, `.tfvars` and the common terraform-aws-modules), CloudFormation and SAM (YAML and JSON), Pulumi (TypeScript, JavaScript, Python), Bicep and ARM templates, Kubernetes manifests, Helm values, Docker Compose | Free |
 | Mobile | Server secrets that end up in the app (EXPO_PUBLIC_/REACT_APP_/VITE_ secrets, buildConfigField, Expo extra, a bundled .env); cleartext HTTP, user CAs and trust-all certificate or host-name code; apps with no certificate pinning. `fortis mobile app.apk` checks built APK, AAB and IPA files for keys | Android (Kotlin, Java, XML, Gradle), iOS (Swift, Info.plist), React Native and Expo, Flutter | Free |
 | Fintech | Money records read without an ownership check; webhooks without a signature check; balance updates outside a transaction; BVN/NIN in logs; weak or leaked OTPs; transfers without an idempotency key; money as floating point; card data in logs, analytics or plain text; predictable transaction references; charge amounts taken from the request; login, OTP and PIN routes without a rate limit; weak JWTs and session cookies; insecure password and PIN resets | JavaScript, TypeScript and Python (Django, Django REST, Flask, FastAPI); also Go (net/http, Gin, Echo, Fiber), C# (ASP.NET Core), PHP (Laravel), and Java and Kotlin (Spring Boot) | Core and above |
@@ -192,7 +193,7 @@ If the dependency check can't finish (OSV is down, or a lockfile can't be read),
 ```yaml
 - name: Install Fortis
   run: |
-    curl -fsSL https://github.com/Divine-mercyx/fortis/releases/download/cli-v0.1.0-beta.13/install.sh | FORTIS_VERSION=0.1.0-beta.13 sh
+    curl -fsSL https://github.com/Divine-mercyx/fortis/releases/download/cli-v0.1.0-beta.14/install.sh | FORTIS_VERSION=0.1.0-beta.14 sh
     echo "$HOME/.fortis/bin" >> "$GITHUB_PATH"
 - run: fortis scan --ci
   env:
@@ -256,14 +257,18 @@ Without a Fortis key, it writes the code scan only, which needs no secrets: the 
 
 Each uses the standalone binary or the Docker image, so your project doesn't need Node.
 
-| `--provider` | Writes | Code scan runs on | ZAP on staging |
-|---|---|---|---|
-| `gitlab` | `fortis.gitlab-ci.yml` | Docker image | Yes |
-| `bitbucket` | `bitbucket-pipelines.yml` | Docker image | No: Bitbucket restricts the Docker mounts ZAP needs |
-| `azure` | `azure-pipelines-fortis.yml` | Binary | Yes |
-| `jenkins` | `Jenkinsfile` | Binary | Yes, if the agent has Docker |
-| `circleci` | `.circleci/config.yml` | Binary | Yes |
-| `buildkite` | `.buildkite/pipeline.yml` | Binary | Yes, if the agent has Docker |
+| `--provider` | Writes | Code scan runs on | Results appear | ZAP on staging |
+|---|---|---|---|---|
+| `gitlab` | `fortis.gitlab-ci.yml` | Docker image | A merge-request comment (with `FORTIS_GITLAB_TOKEN`), and the JUnit report in the merge request's test summary and the pipeline's Tests tab | Yes |
+| `bitbucket` | `bitbucket-pipelines.yml` | Docker image | The step's Tests tab: Bitbucket reads any report under `test-results/` | No: Bitbucket restricts the Docker mounts ZAP needs |
+| `azure` | `azure-pipelines-fortis.yml` | Binary | The run's Tests tab | Yes |
+| `jenkins` | `Jenkinsfile` | Binary | The build's Test Result page (JUnit plugin) | Yes, if the agent has Docker. In a Multibranch Pipeline job only: a plain Pipeline job always skips a `when { branch }` stage |
+| `circleci` | `.circleci/config.yml` | Binary | The job's Tests tab | Yes |
+| `buildkite` | `.buildkite/pipeline.yml` | Binary | `fortis-junit.xml` in the step's artifacts. To see it as test results, add Buildkite's JUnit Annotate plugin or Test Engine | Yes, if the agent has Docker |
+
+A critical finding fails the job on every system, and each template publishes its report even when the scan fails. On GitLab, a branch with an open merge request is scanned in the merge-request pipeline, which can comment, and not again in the branch pipeline.
+
+Most CI systems check out a commit rather than a branch. On a detached checkout the scan takes the branch from the system's own variables (`CI_COMMIT_BRANCH`, `BITBUCKET_BRANCH`, `BUILD_SOURCEBRANCH`, `BRANCH_NAME`, `CIRCLE_BRANCH`, `BUILDKITE_BRANCH`, and on GitHub the pull request's source branch), so the dashboard shows it and a release gate that names branches applies. A pull request counts as its source branch.
 
 Bitbucket, Jenkins, CircleCI and Buildkite read one fixed pipeline file. If you already have one, Fortis never overwrites it, even with `--force`. It writes `fortis.bitbucket-pipelines.yml`, `Jenkinsfile.fortis`, `.circleci/fortis.yml` or `.buildkite/pipeline.fortis.yml` for you to copy from. Run `fortis ci init` to see which variables each one needs.
 
@@ -332,6 +337,14 @@ npx fortis scan --history
 ```
 
 This searches every commit on every branch. A key that was committed and later deleted can still be read by anyone who can clone the repository, so it must be rotated. Each secret is reported once, at the commit that introduced it.
+
+## Malicious code on every branch (Fortis Enterprise)
+
+```bash
+npx fortis scan --all-branches
+```
+
+A normal scan reads the branch you have checked out. A hidden loader pushed to some other branch runs the first time somebody builds that branch, so `--all-branches` reads the tip of every local and remote branch straight from git (nothing is checked out) and runs the malicious-code rules (SUP-OBF-001 to SUP-OBF-006) on each. A file that is identical on many branches is checked once and reported once, with the branches that carry it. It needs the Enterprise plan: without it the scan says so and skips the check. In CI, fetch every branch (`fetch-depth: 0`), or a shallow clone only sees the ones it fetched.
 
 ## Is a leaked key still live?
 
@@ -454,7 +467,7 @@ Every rule is measured against a labelled benchmark in `bench/cases`. A line mar
 
 **Real code.** `pnpm corpus` scans open-source fintech and payments projects in each supported language, pinned to fixed commits, and compares the findings with `bench/corpus.json`, where each one has been reviewed as right or wrong. It reports precision and recall per rule.
 
-**Every night.** `.github/workflows/nightly.yml` runs the corpus and the live OSV tests, opens one issue if either fails, and closes it when a run passes.
+**Every night.** `.github/workflows/nightly.yml` runs the corpus and the live OSV, `--verify` and `--resolve` tests. If any fails, it opens one issue that names the checks that failed and how to rerun each, and closes it when a run passes.
 
 **Your feedback.** False positives marked in the dashboard can become new benchmark cases. An operator exports them as a rule ID, a file extension and the shape of the line, for example `const x = await x.findById(req.params.id);`. Every name, string, number and comment is removed, and a shape is only exported once at least two workspaces have reported it. No code leaves the dashboard this way.
 
@@ -519,6 +532,8 @@ Any comment style works, for example `# fortis-ignore` in Python or YAML. Docker
 
 Or exclude paths in `.fortis.json`: `{ "ignore": ["fixtures/**"] }`.
 
+The hidden-code rules (SUP-OBF-001 to SUP-OBF-006, Fortis Enterprise) ignore `fortis-ignore` comments: the line they judge is the line an attacker writes, so a comment on it can't switch the check off. Exclude a reviewed file in `.fortis.json` instead.
+
 The git hook can be skipped once with `git push --no-verify`.
 
 ## Releasing (maintainers)
@@ -539,12 +554,12 @@ To release, bump `version` in `packages/cli/package.json` and push a matching ta
 - uses this version's changelog section below as the release notes. Before tagging, change its heading from "(unreleased)" to the release date;
 - builds, tests and publishes the wheels to PyPI (TestPyPI on a fork). `packages/python/build_wheel.py` makes one by hand.
 
-A tag also signs the macOS and Windows binaries, builds the Alpine ones, and updates the package managers. Each store or signing step without its secret is skipped. These are set up once, in a GitHub environment called `release` limited to `cli-v*` tags:
+A tag also signs the macOS and Windows binaries, builds the Alpine ones, and updates the package managers. Each store or signing step without its secret is skipped. A platform with only some of its signing secrets, or one that doesn't look right (a file path instead of a base64-encoded file, say), fails the release before building, and says which secret. The macOS binary is published only if Apple accepts its notarization. These are set up once, in a GitHub environment called `release` limited to `cli-v*` tags:
 
 | Secrets | What they need |
 |---|---|
 | `APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD`, `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | An Apple Developer ID Application certificate, and an App Store Connect API key |
-| `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD` | A code-signing certificate you can export as a PFX |
+| `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD` | A code-signing certificate you can export as a PFX. Most CAs now keep the key on a hardware token or a cloud signing service instead, which needs its own signing step |
 | `PACKAGE_REPOS_TOKEN` | A token that can push to `Divine-mercyx/homebrew-tap` and `Divine-mercyx/scoop-bucket` |
 | `WINGET_TOKEN` | A classic token with the `public_repo` scope, for pull requests to `microsoft/winget-pkgs` |
 
@@ -562,7 +577,7 @@ the version in `package.json`. Publish it with `npm publish fortis-watchdog-<ver
 `.fortis.json` (committed; never contains the key):
 
 ```json
-{ "projectId": "…", "failOn": "critical", "ignore": ["fixtures/**"], "apiUrl": "https://fortis-api-prqr.onrender.com" }
+{ "projectId": "…", "failOn": "critical", "ignore": ["fixtures/**"], "apiUrl": "https://api.fortiswatchdog.com" }
 ```
 
 Keys are read from `FORTIS_KEY`, then from `~/.config/fortis/credentials.json` (written by `fortis login`, mode 0600).
@@ -595,7 +610,10 @@ It exits 1 if something stops Fortis doing its job. Things that are only worth k
 
 ## Changelog
 
-**Unreleased**
+**0.1.0-beta.14** (2026-12-27)
+- In CI, on a detached checkout, the branch name comes from the system's own variables (GitHub pull requests, GitLab, Bitbucket, Azure DevOps, Jenkins, CircleCI and Buildkite), so a scan is filed under the right branch. The GitLab template no longer runs twice for a branch with an open merge request. On Windows, the CLI no longer crashes on exit (exit code 127) after posting a pull-request comment.
+- SEC-GEN-001 judges a template literal by the parts written out in it: a value built from variables (`` `AuthKey_${id}.p8` ``) is no longer reported as a hard-coded secret, and a random-looking literal next to a `${…}` now is.
+- Hidden code (SUP-OBF-001 to SUP-OBF-006), part of Fortis Enterprise, not the free plan: catches the PolinRider worm's loader pushed into config files such as `app.config.js` and `webpack.config.js`, and the ways it hides and starts: code after 50 or more blanks, a very long line or `eval` in a build config, invisible Unicode, a `.vscode/tasks.json` that runs on folder open, `package.json` scripts, dropper scripts, and font files that are really text (font extensions are no longer skipped as binary: a real font is dropped on its NUL bytes, a text one is reported). These rules don't honour `fortis-ignore`, because the attacker writes the line; exclude a reviewed file in `.fortis.json`.
 - Infobip API keys are named from their shape. Keys for Termii, Smile ID, Prembly, VerifyMe, Youverify, Anchor, Sudo, Paga, Remita, Okra and Moniepoint, which publish no key format, are named from the setting they're assigned to (`TERMII_API_KEY = "…"` is a Termii key), each with where to rotate it. Africa's Talking keys without the `atsk_` prefix are named the same way.
 - `fortis scan --verify` is checked against the real Paystack, Stripe and Flutterwave APIs each night: a key they never issued reads as revoked, and a request that's cut off reads as unknown.
 - `fortis scan --resolve` asks Gradle, Maven, sbt or dotnet for the full dependency tree of Java, Kotlin, Scala and .NET projects with no lockfile, so libraries that come in through other libraries (Log4Shell's way in) are checked too. A finding names the library it comes in through, and says how to pin the fixed version in `build.gradle`, `pom.xml` or `build.sbt`. It's opt-in because it runs the build tool; with `--offline` the tools use their local cache, and without the tool the build files are read as before.

@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: Run the renewals that are due
         env:
-          API_URL: ${{ vars.FORTIS_API_URL || 'https://fortis-api-prqr.onrender.com' }}
+          API_URL: ${{ vars.FORTIS_API_URL || 'https://api.fortiswatchdog.com' }}
           CRON_SECRET: ${{ secrets.FORTIS_CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
@@ -35,4 +35,4 @@ jobs:
             sleep 20
           done
           out=$(curl -sS --fail-with-body --max-time 600 -X POST "$API_URL/v1/internal/billing/run-due" -H "x-fortis-cron: $CRON_SECRET")
-          echo "$out" | jq -c '{renewed: (.renewed | length), failed: (.failed | length), reminded: (.reminded | length), ended: (.ended | length), pending: (.pending | length)}'
+          echo "$out" | jq -c '{renewed: (.renewed | length), failed: (.failed | length), reminded: (.reminded | length), ended: (.ended | length), pending: (.pending | length), grantsReminded: (.grants.reminded // [] | length), grantsEnded: (.grants.ended // [] | length)}'

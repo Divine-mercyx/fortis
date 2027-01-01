@@ -7,7 +7,10 @@ import { env } from '../config/env';
 import { db } from '../db/client';
 import { memberships, organizations, sessions, users } from '../db/schema';
 import { audit } from '../lib/audit';
+import { sendVerification } from '../lib/account-email';
 import { conflict, unauthorized } from '../lib/errors';
+import { track } from '../lib/mail';
+import { staffAccess } from '../lib/staff';
 import { dummyHash, hashPassword, verifyPassword } from '../lib/password';
 import { slugWithSuffix } from '../lib/slug';
 import { parse } from '../lib/validate';
@@ -44,6 +47,7 @@ export async function authRoutes(app: FastifyInstance) {
       return { user: user!, org: org! };
     });
 
+    track(sendVerification(result.user));
     await startSession(req, reply, result.user.id);
     return reply.code(201).send({
       user: { id: result.user.id, email: result.user.email, name: result.user.name, twoFactorEnabled: false },
@@ -71,7 +75,12 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.get('/v1/auth/me', async (req) => {
     const user = requireUser(req);
-    const [row] = await db.select({ on: users.twoFactorEnabledAt }).from(users).where(eq(users.id, user.id)).limit(1);
-    return { user: { ...user, twoFactorEnabled: Boolean(row?.on) }, orgs: await listUserOrgs(user.id) };
+    const [row] = await db.select({ on: users.twoFactorEnabledAt, verified: users.emailVerifiedAt }).from(users).where(eq(users.id, user.id)).limit(1);
+    const staff = await staffAccess(user);
+    return {
+      user: { ...user, twoFactorEnabled: Boolean(row?.on), emailVerified: Boolean(row?.verified), canVerifyEmail: Boolean(env.RESEND_API_KEY) },
+      orgs: await listUserOrgs(user.id),
+      ...(staff ? { staff } : {}),
+    };
   });
 }

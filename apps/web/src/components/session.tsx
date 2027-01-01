@@ -5,12 +5,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import useSWR from 'swr';
 
 import { ApiError, fetcher } from '@/lib/api';
-import type { Me, Org, User } from '@/lib/types';
+import type { Me, Org, StaffAccess, User } from '@/lib/types';
 
 type Session = {
   user: User;
   orgs: Org[];
   org: Org;
+  staff: StaffAccess | null;
   setOrgId: (id: string) => void;
   refresh: () => Promise<unknown>;
 };
@@ -53,9 +54,12 @@ export function SessionProvider({
 
   useEffect(() => {
     if (error instanceof ApiError && error.status === 401) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      // Keep the query too: it can hold the plan someone chose, or the payment Paystack just sent back.
+      router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
+      // Forget the "signed out" answer, or it would send them straight back here after they sign in.
+      void mutate(undefined, { revalidate: false });
     }
-  }, [error, pathname, router]);
+  }, [error, mutate, pathname, router]);
 
   // Anything but "signed out" means Fortis could not be reached.
   const down = Boolean(error) && !(error instanceof ApiError && error.status === 401);
@@ -78,7 +82,7 @@ export function SessionProvider({
   const value = useMemo<Session | null>(() => {
     if (!data || !data.orgs.length) return null;
     const org = data.orgs.find((o) => o.id === orgId) ?? data.orgs[0]!;
-    return { user: data.user, orgs: data.orgs, org, setOrgId, refresh: () => mutate() };
+    return { user: data.user, orgs: data.orgs, org, staff: data.staff ?? null, setOrgId, refresh: () => mutate() };
   }, [data, orgId, setOrgId, mutate]);
 
   if (!value) return <>{down ? unavailable(() => void mutate()) : fallback}</>;

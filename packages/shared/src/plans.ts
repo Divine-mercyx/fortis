@@ -6,7 +6,12 @@
 export const PLAN_IDS = ['free', 'core', 'plus', 'enterprise'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
-export const RULE_PACKS = ['secrets', 'dependencies', 'infrastructure', 'mobile', 'fintech'] as const;
+/**
+ * 'hidden-code' is the malicious-code check (SUP-OBF rules): loaders that fetch code from a blockchain, code hidden
+ * after blanks, build configs that stop being plain data, invisible-character payloads and auto-run droppers.
+ * It is part of Fortis Enterprise only.
+ */
+export const RULE_PACKS = ['secrets', 'dependencies', 'infrastructure', 'mobile', 'fintech', 'hidden-code'] as const;
 export type RulePack = (typeof RULE_PACKS)[number];
 
 /** Running-app (DAST) testing with OWASP ZAP: none, passive baseline, or full active scan. */
@@ -83,7 +88,7 @@ export const PLANS: Record<PlanId, PlanLimits> = {
     monthlyPriceKobo: 1_000_000_00,
     maxProjects: null,
     maxSeats: null,
-    rulePacks: ['secrets', 'dependencies', 'infrastructure', 'mobile', 'fintech'],
+    rulePacks: ['secrets', 'dependencies', 'infrastructure', 'mobile', 'fintech', 'hidden-code'],
     dashboard: true,
     stagingChecks: true,
     dast: 'full',

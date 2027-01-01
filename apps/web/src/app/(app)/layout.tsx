@@ -1,7 +1,9 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
+import { AdminFrame } from '@/components/admin/frame';
 import { SessionProvider } from '@/components/session';
 import { Shell } from '@/components/shell';
 import { Splash } from '@/components/splash';
@@ -18,6 +20,8 @@ function Ready({ onReady }: { onReady: () => void }) {
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {
+  // Fortis staff move between their own workspace and the admin area without loading the page again.
+  const Frame = usePathname().startsWith('/admin') ? AdminFrame : Shell;
   const [ready, setReady] = useState(false);
   const [held, setHeld] = useState(true);
   const onReady = useCallback(() => setReady(true), []);
@@ -54,7 +58,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         )}
       >
         <Ready onReady={onReady} />
-        <Shell>{children}</Shell>
+        <Frame>{children}</Frame>
       </SessionProvider>
     </>
   );

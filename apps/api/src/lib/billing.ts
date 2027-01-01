@@ -6,8 +6,9 @@ import { PLANS, isPlanId, type PlanId } from '@fortis/shared';
 
 import { env } from '../config/env';
 import { db, type DbOrTx } from '../db/client';
-import { auditLog, billingPayments, billingSubscriptions, memberships, organizations, users } from '../db/schema';
+import { auditLog, billingPayments, billingSubscriptions, organizations, planGrants, users } from '../db/schema';
 import { AppError, badRequest, conflict } from './errors';
+import { mailIdle, ownerEmails, sendEmail, setMailTransport, track, type Email } from './mail';
 import { open, seal } from './secret-box';
 
 /*
@@ -65,7 +66,7 @@ export function upgradePrice(from: PaidPlan, to: PaidPlan, periodStart: Date, pe
 }
 
 export const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: kobo % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' });
+export const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' });
 
 /* ---------------- Paystack ---------------- */
 
@@ -73,6 +74,7 @@ type Sender = typeof fetch;
 let send: Sender = (...args) => fetch(...args);
 /** Tests replace the network calls (Paystack and the email API). */
 export function setBillingTransport(fn: Sender | null) {
+  setMailTransport(fn);
   send = fn ?? ((...args) => fetch(...args));
 }
 
@@ -136,7 +138,7 @@ export function validWebhookSignature(rawBody: string, signature: string | undef
 
 /* ---------------- records ---------------- */
 
-async function log(tx: DbOrTx, orgId: string, action: string, meta: Record<string, unknown>, actorUserId: string | null = null, ip: string | null = null) {
+export async function log(tx: DbOrTx, orgId: string, action: string, meta: Record<string, unknown>, actorUserId: string | null = null, ip: string | null = null) {
   await tx.insert(auditLog).values({ orgId, actorUserId, action, targetType: 'organization', targetId: orgId, meta, ip });
 }
 
@@ -145,10 +147,16 @@ export async function loadSubscription(orgId: string, tx: DbOrTx = db) {
   return row ?? null;
 }
 
+export async function loadGrant(orgId: string, tx: DbOrTx = db) {
+  const [row] = await tx.select().from(planGrants).where(eq(planGrants.orgId, orgId)).limit(1);
+  return row ?? null;
+}
+
 /** What Settings shows: the subscription without the card authorization, prices and recent payments. */
 export async function presentBilling(orgId: string, plan: string) {
-  const [sub, payments] = await Promise.all([
+  const [sub, grant, payments] = await Promise.all([
     loadSubscription(orgId),
+    loadGrant(orgId),
     db
       .select({
         reference: billingPayments.reference,
@@ -171,11 +179,14 @@ export async function presentBilling(orgId: string, plan: string) {
       .orderBy(desc(billingPayments.createdAt))
       .limit(24),
   ]);
+  const unpaid = plan !== 'free' && (!sub || sub.status === 'ended');
+  const trial = unpaid && grant?.kind === 'trial';
   return {
     ready: billingReady(),
     plan,
-    /** A paid plan with no subscription was set by Fortis (a design partner, Enterprise). */
-    managed: plan !== 'free' && (!sub || sub.status === 'ended'),
+    /** A paid plan with no subscription was set by Fortis (a design partner, Enterprise). On a trial, the owner can pay to keep it. */
+    managed: unpaid && !trial,
+    trial: trial ? { plan: grant!.plan, endsAt: grant!.endsAt } : null,
     vatPercent: env.BILLING_VAT_PERCENT,
     graceDays: env.BILLING_GRACE_DAYS,
     prices: { core: priceFor('core'), plus: priceFor('plus') },
@@ -192,7 +203,7 @@ export async function presentBilling(orgId: string, plan: string) {
           graceEndsAt: sub.graceEndsAt,
           upgradeQuotes:
             sub.status === 'active' && isPlanId(sub.plan) && sub.plan !== 'enterprise' && sub.plan !== 'free'
-              ? Object.fromEntries(SELF_SERVE.filter((p) => RANK[p] > RANK[sub.plan as PlanId]).map((p) => [p, upgradePrice(sub.plan as PaidPlan, p, sub.currentPeriodStart, sub.currentPeriodEnd)]))
+              ? Object.fromEntries(SELF_SERVE.filter((p) => RANK[p] > RANK[sub.plan as PlanId]).map((p) => [p, upgradePrice(sub.plan as PaidPlan, p, sub.currentPeriodStart, sub.paidThrough ?? sub.currentPeriodEnd)]))
               : {},
         }
       : null,
@@ -237,15 +248,16 @@ async function startPayment(orgId: string, actor: Actor, plan: PaidPlan, kind: '
  * happens at the end of the month already paid for; choosing the current plan again undoes that.
  */
 export async function changePlan(org: { id: string; plan: string }, actor: Actor, target: string): Promise<ChangeResult> {
-  if (!billingReady()) throw new AppError(503, 'BILLING_OFF', "Paying online isn't set up yet. Email hello@fortis.dev to change plan.");
-  if (target === 'enterprise') throw badRequest('Enterprise is set up with our team. Email hello@fortis.dev and we will be in touch the same day.', 'ENTERPRISE_SALES');
+  if (!billingReady()) throw new AppError(503, 'BILLING_OFF', "Paying online isn't set up yet. Email hello@fortiswatchdog.com to change plan.");
+  if (target === 'enterprise') throw badRequest('Enterprise is set up with our team. Email hello@fortiswatchdog.com and we will be in touch the same day.', 'ENTERPRISE_SALES');
   if (!isPlanId(target)) throw badRequest('Unknown plan.');
   const sub = await loadSubscription(org.id);
   const live = sub && (sub.status === 'active' || sub.status === 'past_due') ? sub : null;
-  if (!live && org.plan !== 'free') throw conflict('Your plan was set up with Fortis directly. Email hello@fortis.dev to change it.', 'PLAN_MANAGED');
+  const trial = !live && org.plan !== 'free' && (await loadGrant(org.id))?.kind === 'trial';
+  if (!live && org.plan !== 'free' && !trial) throw conflict('Your plan was set up with Fortis directly. Email hello@fortiswatchdog.com to change it.', 'PLAN_MANAGED');
 
   if (target === 'free') {
-    if (!live) throw conflict('This workspace is already on Fortis Free.', 'SAME_PLAN');
+    if (!live) throw conflict(trial ? 'Your trial moves to Fortis Free by itself when it ends.' : 'This workspace is already on Fortis Free.', 'SAME_PLAN');
     if (live.cancelAtPeriodEnd) return { action: 'scheduled', plan: 'free', effectiveAt: live.currentPeriodEnd };
     await db.transaction(async (tx) => {
       await tx.update(billingSubscriptions).set({ cancelAtPeriodEnd: true, nextPlan: null, updatedAt: new Date() }).where(eq(billingSubscriptions.orgId, org.id));
@@ -279,7 +291,7 @@ export async function changePlan(org: { id: string; plan: string }, actor: Actor
 
   // Upgrade: credit for the unused part of a paid month; an unpaid month earns no credit.
   if (live.status === 'active' && (live.plan === 'core' || live.plan === 'plus')) {
-    return startPayment(org.id, actor, plan, 'upgrade', upgradePrice(live.plan, plan, live.currentPeriodStart, live.currentPeriodEnd), live.billingEmail);
+    return startPayment(org.id, actor, plan, 'upgrade', upgradePrice(live.plan, plan, live.currentPeriodStart, live.paidThrough ?? live.currentPeriodEnd), live.billingEmail);
   }
   return startPayment(org.id, actor, plan, 'checkout', priceFor(plan), live.billingEmail);
 }
@@ -338,6 +350,7 @@ export async function settle(tx0: PaystackTransaction, source: 'webhook' | 'veri
       status: 'active',
       currentPeriodStart: start,
       currentPeriodEnd: end,
+      paidThrough: null,
       cancelAtPeriodEnd: false,
       nextPlan: null,
       graceEndsAt: null,
@@ -351,6 +364,7 @@ export async function settle(tx0: PaystackTransaction, source: 'webhook' | 'veri
     await tx.insert(billingSubscriptions).values({ orgId: payment.orgId, billingEmail, ...values }).onConflictDoUpdate({ target: billingSubscriptions.orgId, set: values });
     await tx.update(billingPayments).set({ periodStart: start, periodEnd: end }).where(eq(billingPayments.id, payment.id));
     await tx.update(organizations).set({ plan: payment.plan }).where(eq(organizations.id, payment.orgId));
+    await tx.delete(planGrants).where(eq(planGrants.orgId, payment.orgId));
     await log(tx, payment.orgId, 'billing.payment_succeeded', { reference: payment.reference, plan: payment.plan, kind: payment.kind, amountKobo: payment.amountKobo, channel: tx0.channel ?? null, source }, source === 'renewal' ? null : payment.createdBy);
     if (org.plan !== payment.plan) await log(tx, payment.orgId, 'plan.changed', { from: org.plan, to: payment.plan, by: 'billing', reference: payment.reference });
     return { start, end };
@@ -530,19 +544,11 @@ async function stepDown(sub: Sub, reason: 'canceled' | 'unpaid', report: RunRepo
 
 /* ---------------- email ---------------- */
 
-const pending = new Set<Promise<unknown>>();
-function track(p: Promise<unknown>) {
-  const q = p.catch((e) => console.error('billing email failed', e instanceof Error ? e.message : e)).finally(() => pending.delete(q));
-  pending.add(q);
-}
 /** Emails still being sent, so tests can wait for them. */
-export async function billingIdle() {
-  while (pending.size) await Promise.allSettled([...pending]);
-}
+export const billingIdle = mailIdle;
 
-type Email = { subject: string; lines: string[] };
-const settingsUrl = () => `${env.WEB_URL.replace(/\/+$/, '')}/settings#billing`;
-const planName = (p: string) => (isPlanId(p) ? PLANS[p].name : p);
+export const settingsUrl = () => `${env.WEB_URL.replace(/\/+$/, '')}/settings#billing`;
+export const planName = (p: string) => (isPlanId(p) ? PLANS[p].name : p);
 
 function reminderEmail(plan: string, at: Date): Email {
   return {
@@ -571,28 +577,8 @@ function endedEmail(plan: string, reason: 'canceled' | 'unpaid'): Email {
   };
 }
 
-async function ownerEmails(orgId: string): Promise<string[]> {
-  const rows = await db.select({ email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')));
-  return rows.map((r) => r.email);
-}
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-
-async function sendEmail(to: string[], email: Email) {
-  if (!env.RESEND_API_KEY || !to.length) return false;
-  const text = `${email.lines.join('\n\n')}\n\nFortis`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#0b1b33">${email.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<p style="color:#5b6b85">Fortis</p></div>`;
-  const res = await send('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.ALERTS_FROM, to, subject: email.subject, text, html }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`Email API answered ${res.status}`);
-  return true;
-}
-
-async function notifyOwners(orgId: string, email: Email) {
+/** Sends an email to a workspace's owners, in the background. */
+export async function notifyOwners(orgId: string, email: Email) {
   track(ownerEmails(orgId).then((to) => sendEmail(to, email)));
 }
 

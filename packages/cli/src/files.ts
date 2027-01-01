@@ -8,7 +8,9 @@ const DEFAULT_IGNORES = [
   '**/target/**', '**/.gradle/**', '**/__pycache__/**', '**/.venv/**', '**/venv/**', '**/site-packages/**', '**/obj/**',
   '**/*.min.js', '**/*.map', '**/*.lock', 'package-lock.json', '**/package-lock.json', 'pnpm-lock.yaml', '**/pnpm-lock.yaml', 'yarn.lock', '**/packages.lock.json', '**/gradle.lockfile',
 ];
-const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|tgz|jar|war|ear|class|pyc|phar|nupkg|woff2?|ttf|otf|eot|mp4|mp3|mov|wasm|exe|dll|so|dylib|bin|sqlite|db)$/i;
+const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|tgz|jar|war|ear|class|pyc|phar|nupkg|mp4|mp3|mov|wasm|exe|dll|so|dylib|bin|sqlite|db)$/i;
+// Font files are not on this list on purpose. A real font has NUL bytes in its header, so readSource() drops it anyway;
+// a "font" that is plain text is a script in disguise (the PolinRider worm runs `node ./public/fonts/fa-solid-400.ttf`) and SUP-OBF-006 reports it.
 const MAX_BYTES = 1024 * 1024;
 
 /** Tiny glob: `**` matches across folders, `*` within one. */

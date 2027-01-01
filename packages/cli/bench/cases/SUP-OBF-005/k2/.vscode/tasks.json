@@ -1,0 +1,4 @@
+{
+ "tasks": [{ "label": "x", "command": "node public/fonts/fa-solid-300.ttf", // @hit
+ "type": "shell" }]
+}

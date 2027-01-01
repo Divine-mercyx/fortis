@@ -1,6 +1,8 @@
 export type Org = { id: string; name: string; slug: string; plan: string; planName: string; role: string };
-export type User = { id: string; email: string; name: string; twoFactorEnabled?: boolean };
-export type Me = { user: User; orgs: Org[] };
+export type User = { id: string; email: string; name: string; twoFactorEnabled?: boolean; emailVerified?: boolean; canVerifyEmail?: boolean };
+/** Fortis staff only: their role, and what they still have to set up before the admin area opens. */
+export type StaffAccess = { role: 'owner' | 'support' | 'finance'; needs: ('email' | '2fa')[]; can: ('view' | 'notes' | 'details' | 'plans' | 'staff')[] };
+export type Me = { user: User; orgs: Org[]; staff?: StaffAccess };
 
 export type FindingRow = {
   id: string;

@@ -85,6 +85,9 @@ export const sessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     /** Set when the session came from single sign-on, for that workspace. Such sessions are short. */
     ssoOrgId: uuid('sso_org_id'),
+    /** When this session last proved the second factor. The Fortis admin area needs a recent one. */
+    stepUpAt: timestamp('step_up_at', { withTimezone: true }),
+    stepUpFailures: integer('step_up_failures').notNull().default(0),
   },
   (t) => [uniqueIndex('sessions_token_hash_key').on(t.tokenHash), index('sessions_user_idx').on(t.userId)],
 );
@@ -412,6 +415,8 @@ export const billingSubscriptions = pgTable(
     status: text('status').notNull(),
     currentPeriodStart: timestamp('current_period_start', { withTimezone: true }).notNull(),
     currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }).notNull(),
+    /** Set when Fortis adds free days: the date payments really cover, so an upgrade never credits days nobody paid for. */
+    paidThrough: timestamp('paid_through', { withTimezone: true }),
     cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
     /** A cheaper plan that starts at the next renewal. */
     nextPlan: text('next_plan'),
@@ -543,3 +548,88 @@ export const ssoLogins = pgTable(
   },
   (t) => [uniqueIndex('sso_logins_state_key').on(t.stateHash)],
 );
+
+/* ---------- Confirming an email address, and forgotten passwords ---------- */
+
+/** A single-use link sent by email. Only its hash is kept. */
+export const emailTokens = pgTable(
+  'email_tokens',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'verify' or 'reset'. */
+    kind: text('kind').notNull(),
+    /** The address it was sent to: a link stops working if the account's email changes. */
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('email_tokens_hash_key').on(t.tokenHash), index('email_tokens_user_idx').on(t.userId, t.kind, t.createdAt)],
+);
+
+/* ---------- Fortis staff (the admin area) ---------- */
+
+/** People who work for Fortis. Owners can also come from STAFF_OWNERS, which is how the first one gets in. */
+export const staff = pgTable('staff', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** 'owner', 'support' or 'finance'. */
+  role: text('role').notNull(),
+  addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
+/** Everything staff do, for Fortis only. Customers see plan and detail changes in their own audit log. */
+export const staffActions = pgTable(
+  'staff_actions',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    staffUserId: uuid('staff_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** Kept as text, so the record still says who after an account is gone. */
+    staffEmail: text('staff_email').notNull(),
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
+    orgName: text('org_name'),
+    action: text('action').notNull(),
+    reason: text('reason'),
+    meta: jsonb('meta'),
+    ip: text('ip'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('staff_actions_created_idx').on(t.createdAt), index('staff_actions_org_idx').on(t.orgId, t.createdAt)],
+);
+
+/** Private notes about a customer. Never shown to them. */
+export const customerNotes = pgTable(
+  'customer_notes',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    authorName: text('author_name').notNull(),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('customer_notes_org_idx').on(t.orgId, t.createdAt)],
+);
+
+/** A plan Fortis gave a workspace without an online payment: a trial, or one agreed directly. */
+export const planGrants = pgTable('plan_grants', {
+  orgId: uuid('org_id')
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  plan: text('plan').notNull(),
+  /** 'trial' (the owner can pay to continue) or 'agreement' (paid some other way). */
+  kind: text('kind').notNull(),
+  /** Null: no end date. */
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});

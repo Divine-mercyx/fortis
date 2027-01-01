@@ -291,7 +291,7 @@ export function extractJavaScript(file: SourceFile, root: Ast, comments: [number
     return origins.length ? { origins, scoped } : null;
   };
 
-  const addRoute = (call: Ast, line: number, path: string, method: string, handlers: Ast[]) => {
+  const addRoute = (call: Ast, line: number, path: string, method: string, handlers: Ast[], router?: string) => {
     const refs: string[] = [];
     const collect = (e: Ast) => {
       if (FUNCTION.has(e.type)) return;
@@ -299,7 +299,7 @@ export function extractJavaScript(file: SourceFile, root: Ast, comments: [number
       e.children.forEach(collect);
     };
     handlers.forEach(collect);
-    const route: RouteFact = { line, path, writes: /^(?:post|put|patch|delete|all|use)$/.test(method), fn: null, refs };
+    const route: RouteFact = { line, path, writes: /^(?:post|put|patch|delete|all|use)$/.test(method), fn: null, refs, router };
     facts.routes.push(route);
     routeCalls.set(call, route);
   };
@@ -353,6 +353,25 @@ export function extractJavaScript(file: SourceFile, root: Ast, comments: [number
       facts.randoms.push({ line, fn: fn.id, api: 'Math.random', context: `${named_} ${fn.name}` });
     }
 
+    // app.use('/webhooks', verify, hooks), or app.use(verify)
+    if (chain.length >= 2 && method === 'use' && list.length && (routers.has(receiver) || /^(?:app|\w*[rR]outer|route|server)$/.test(receiver))) {
+      const refs: string[] = [];
+      const modules: string[] = [];
+      const collect = (e: Ast) => {
+        if (FUNCTION.has(e.type)) return;
+        if (e.type === 'identifier' || e.type === 'property_identifier') refs.push(text(e));
+        if (e.type === 'call_expression' && text(field(e, 'function') ?? e) === 'require') {
+          const spec = field(e, 'arguments')?.children.find((c) => c.type === 'string');
+          if (spec) modules.push(text(spec).slice(1, -1));
+          return;
+        }
+        e.children.forEach(collect);
+      };
+      const path = list[0]!.type === 'string' ? text(list[0]!).slice(1, -1) : '';
+      (list[0]!.type === 'string' ? list.slice(1) : list).forEach(collect);
+      facts.mounts.push({ line, path, refs, modules, text: text(n) });
+    }
+
     // router.post('/x', auth, handler)
     if (chain.length >= 2 && /^(?:post|put|patch|delete|all|use|get)$/.test(method) && list.length > 1) {
       const first = list[0]!;
@@ -360,7 +379,7 @@ export function extractJavaScript(file: SourceFile, root: Ast, comments: [number
       if (literal && (routers.has(receiver) || !OUTGOING.test(receiver))) {
         const path = text(first).slice(1, -1);
         const isRouter = routers.has(receiver) || path.startsWith('/') || path.startsWith(':') || /^(?:app|\w*[rR]outer|route|server)$/.test(receiver);
-        if (isRouter) addRoute(n, line, path, method, list.slice(1));
+        if (isRouter) addRoute(n, line, path, method, list.slice(1), receiver);
       }
     }
     // router.route('/x').post(handler)
