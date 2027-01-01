@@ -1,13 +1,15 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { and, desc, eq, inArray, like, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, like, lte, ne, or, sql } from 'drizzle-orm';
 
 import { PLANS, isPlanId, type PlanId } from '@fortis/shared';
 
 import { env } from '../config/env';
 import { db, type DbOrTx } from '../db/client';
-import { auditLog, billingPayments, billingSubscriptions, organizations, planGrants, users } from '../db/schema';
+import { auditLog, billingPayments, billingSubscriptions, discountCodes, organizations, planGrants, users } from '../db/schema';
+import { carriedDiscount, findCode, takeOff, type Discount } from './discounts';
 import { AppError, badRequest, conflict } from './errors';
+import { customerInvoices } from './invoices';
 import { mailIdle, ownerEmails, sendEmail, setMailTransport, track, type Email } from './mail';
 import { open, seal } from './secret-box';
 import { notifyOwnersWith, templateEmail } from './templates';
@@ -39,10 +41,15 @@ export function vatOn(baseKobo: number) {
   return Math.round((baseKobo * env.BILLING_VAT_PERCENT) / 100);
 }
 
-export function priceFor(plan: PaidPlan) {
-  const base = PLANS[plan].monthlyPriceKobo ?? 0;
+export type Price = { base: number; vat: number; total: number; discount: number; credit?: number };
+
+/** A month of a plan, less any discount, plus VAT. */
+export function priceFor(plan: PaidPlan, code: Discount | null = null): Price {
+  const list = PLANS[plan].monthlyPriceKobo ?? 0;
+  const discount = Math.min(takeOff(list, plan, code), Math.max(0, list - MIN_CHARGE_KOBO));
+  const base = list - discount;
   const vat = vatOn(base);
-  return { base, vat, total: base + vat };
+  return { base, vat, total: base + vat, discount };
 }
 
 /** One calendar month later; the 31st becomes the last day of a shorter month. */
@@ -56,14 +63,15 @@ export function addMonth(d: Date): Date {
   return out;
 }
 
-/** What an upgrade costs now: the new plan's price, less the unused part of what was paid for the old one. */
-export function upgradePrice(from: PaidPlan, to: PaidPlan, periodStart: Date, periodEnd: Date, now = new Date()) {
+/** What an upgrade costs now: the new plan's price, less the unused part of what was paid for the old one. `paid` is that amount before VAT, when it wasn't the full price. */
+export function upgradePrice(from: PaidPlan, to: PaidPlan, periodStart: Date, periodEnd: Date, { now = new Date(), paid, code = null }: { now?: Date; paid?: number | null; code?: Discount | null } = {}) {
   const length = periodEnd.getTime() - periodStart.getTime();
   const left = Math.max(0, Math.min(length, periodEnd.getTime() - now.getTime()));
-  const credit = length > 0 ? Math.round(((PLANS[from].monthlyPriceKobo ?? 0) * left) / length) : 0;
-  const base = Math.max(MIN_CHARGE_KOBO, (PLANS[to].monthlyPriceKobo ?? 0) - credit);
+  const credit = length > 0 ? Math.round((Math.min(PLANS[from].monthlyPriceKobo ?? 0, paid ?? Infinity) * left) / length) : 0;
+  const { base: month, discount } = priceFor(to, code);
+  const base = Math.max(MIN_CHARGE_KOBO, month - credit);
   const vat = vatOn(base);
-  return { base, vat, total: base + vat, credit };
+  return { base, vat, total: base + vat, credit, discount };
 }
 
 export const naira = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: kobo % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -109,7 +117,7 @@ export class PaystackError extends Error {
   }
 }
 
-async function paystack<T>(path: string, body?: unknown): Promise<T> {
+export async function paystack<T>(path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await send(`https://api.paystack.co${path}`, {
@@ -153,11 +161,28 @@ export async function loadGrant(orgId: string, tx: DbOrTx = db) {
   return row ?? null;
 }
 
+/** What was paid for the current month, before VAT and less refunds: an upgrade never credits money that wasn't kept. Null when no payment matches. */
+async function paidForMonth(sub: Sub): Promise<number | null> {
+  const [p] = await db
+    .select({ amount: billingPayments.amountKobo, vat: billingPayments.vatKobo, back: refundedKobo })
+    .from(billingPayments)
+    .leftJoin(users, eq(users.id, billingPayments.createdBy))
+    .where(and(eq(billingPayments.orgId, sub.orgId), eq(billingPayments.status, 'success'), eq(billingPayments.periodStart, sub.currentPeriodStart)))
+    .orderBy(desc(billingPayments.paidAt))
+    .limit(1);
+  if (!p || !p.amount) return null;
+  return Math.max(0, Math.round((p.amount - p.vat) * (1 - p.back / p.amount)));
+}
+
+/** Sent back or on its way back, for one payment. For queries that join, so the column keeps its table name. */
+export const refundedKobo = sql<number>`coalesce((select sum(r.amount_kobo) from billing_refunds r where r.payment_id = ${billingPayments.id} and r.status <> 'failed'), 0)`.mapWith(Number);
+
 /** What Settings shows: the subscription without the card authorization, prices and recent payments. */
 export async function presentBilling(orgId: string, plan: string) {
-  const [sub, grant, payments] = await Promise.all([
+  const [sub, grant, invoices, payments] = await Promise.all([
     loadSubscription(orgId),
     loadGrant(orgId),
+    customerInvoices(orgId),
     db
       .select({
         reference: billingPayments.reference,
@@ -165,6 +190,8 @@ export async function presentBilling(orgId: string, plan: string) {
         plan: billingPayments.plan,
         amountKobo: billingPayments.amountKobo,
         vatKobo: billingPayments.vatKobo,
+        discountKobo: billingPayments.discountKobo,
+        refundedKobo,
         status: billingPayments.status,
         channel: billingPayments.channel,
         failureReason: billingPayments.failureReason,
@@ -172,16 +199,18 @@ export async function presentBilling(orgId: string, plan: string) {
         periodEnd: billingPayments.periodEnd,
         createdAt: billingPayments.createdAt,
         paidAt: billingPayments.paidAt,
-        by: users.name,
+        by: sql<string | null>`case when ${billingPayments.kind} = 'invoice' then null else ${users.name} end`,
       })
       .from(billingPayments)
       .leftJoin(users, eq(users.id, billingPayments.createdBy))
-      .where(and(eq(billingPayments.orgId, orgId), sql`${billingPayments.status} <> 'pending' or ${billingPayments.createdAt} > now() - interval '1 day'`))
+      .where(and(eq(billingPayments.orgId, orgId), or(ne(billingPayments.status, 'pending'), gt(billingPayments.createdAt, new Date(Date.now() - DAY)))))
       .orderBy(desc(billingPayments.createdAt))
       .limit(24),
   ]);
   const unpaid = plan !== 'free' && (!sub || sub.status === 'ended');
   const trial = unpaid && grant?.kind === 'trial';
+  const code = await carriedDiscount(sub);
+  const paid = sub?.status === 'active' ? await paidForMonth(sub) : null;
   return {
     ready: billingReady(),
     plan,
@@ -190,7 +219,10 @@ export async function presentBilling(orgId: string, plan: string) {
     trial: trial ? { plan: grant!.plan, endsAt: grant!.endsAt } : null,
     vatPercent: env.BILLING_VAT_PERCENT,
     graceDays: env.BILLING_GRACE_DAYS,
-    prices: { core: priceFor('core'), plus: priceFor('plus') },
+    prices: { core: priceFor('core', code), plus: priceFor('plus', code) },
+    /** A code that lowers the coming payments. */
+    discount: code ? { code: code.code, percentOff: code.percentOff, amountOffKobo: code.amountOffKobo, plan: code.plan, monthsLeft: sub!.discountMonthsLeft } : null,
+    invoices,
     subscription: sub
       ? {
           plan: sub.plan,
@@ -204,7 +236,7 @@ export async function presentBilling(orgId: string, plan: string) {
           graceEndsAt: sub.graceEndsAt,
           upgradeQuotes:
             sub.status === 'active' && isPlanId(sub.plan) && sub.plan !== 'enterprise' && sub.plan !== 'free'
-              ? Object.fromEntries(SELF_SERVE.filter((p) => RANK[p] > RANK[sub.plan as PlanId]).map((p) => [p, upgradePrice(sub.plan as PaidPlan, p, sub.currentPeriodStart, sub.paidThrough ?? sub.currentPeriodEnd)]))
+              ? Object.fromEntries(SELF_SERVE.filter((p) => RANK[p] > RANK[sub.plan as PlanId]).map((p) => [p, upgradePrice(sub.plan as PaidPlan, p, sub.currentPeriodStart, sub.paidThrough ?? sub.currentPeriodEnd, { paid, code })]))
               : {},
         }
       : null,
@@ -221,9 +253,32 @@ export type ChangeResult =
 
 type Actor = { userId: string; email: string; ip: string | null };
 
-async function startPayment(orgId: string, actor: Actor, plan: PaidPlan, kind: 'checkout' | 'upgrade' | 'renewal', price: { base: number; vat: number; total: number }, email: string): Promise<ChangeResult> {
+type Quote = { kind: 'checkout' | 'upgrade' | 'renewal'; price: Price; email: string | null; code: Discount | null };
+
+/** What an owner would pay now for a plan, with a code they typed or one they already have. */
+async function quote(orgId: string, live: Sub | null, plan: PaidPlan, typed?: string): Promise<Quote> {
+  const code = typed ? await findCode(orgId, typed, plan) : await carriedDiscount(live);
+  if (!live) return { kind: 'checkout', price: priceFor(plan, code), email: null, code };
+  if (plan === live.plan && live.status === 'past_due') return { kind: 'renewal', price: priceFor(plan, code), email: live.billingEmail, code };
+  // Upgrade: credit for the unused part of a paid month; an unpaid month earns no credit.
+  if (live.status === 'active' && (live.plan === 'core' || live.plan === 'plus') && RANK[plan] > RANK[live.plan]) {
+    return { kind: 'upgrade', price: upgradePrice(live.plan, plan, live.currentPeriodStart, live.paidThrough ?? live.currentPeriodEnd, { paid: await paidForMonth(live), code }), email: live.billingEmail, code };
+  }
+  return { kind: 'checkout', price: priceFor(plan, code), email: live.billingEmail, code };
+}
+
+const liveOnly = (sub: Sub | null) => (sub && (sub.status === 'active' || sub.status === 'past_due') ? sub : null);
+
+/** Checks a code and says what it makes the price. */
+export async function quoteWithCode(orgId: string, plan: PaidPlan, typed: string) {
+  const { price, code } = await quote(orgId, liveOnly(await loadSubscription(orgId)), plan, typed);
+  return { code: code!.code, percentOff: code!.percentOff, amountOffKobo: code!.amountOffKobo, months: code!.months, price };
+}
+
+async function startPayment(orgId: string, actor: Actor, plan: PaidPlan, { kind, price, email: billingEmail, code }: Quote): Promise<ChangeResult> {
+  const email = billingEmail ?? actor.email;
   const reference = `fts-${randomBytes(10).toString('hex')}`;
-  await db.insert(billingPayments).values({ orgId, reference, kind, plan, amountKobo: price.total, vatKobo: price.vat, createdBy: actor.userId });
+  await db.insert(billingPayments).values({ orgId, reference, kind, plan, amountKobo: price.total, vatKobo: price.vat, ...(price.discount ? { discountId: code!.id, discountKobo: price.discount } : {}), createdBy: actor.userId });
   const settings = `${env.WEB_URL.replace(/\/+$/, '')}/settings`;
   let started: { authorization_url: string };
   try {
@@ -248,12 +303,12 @@ async function startPayment(orgId: string, actor: Actor, plan: PaidPlan, kind: '
  * An owner chooses a plan. Paying starts a Paystack checkout; moving to a cheaper plan, or to Free,
  * happens at the end of the month already paid for; choosing the current plan again undoes that.
  */
-export async function changePlan(org: { id: string; plan: string }, actor: Actor, target: string): Promise<ChangeResult> {
+export async function changePlan(org: { id: string; plan: string }, actor: Actor, target: string, typed?: string): Promise<ChangeResult> {
   if (!billingReady()) throw new AppError(503, 'BILLING_OFF', "Paying online isn't set up yet. Email hello@fortiswatchdog.com to change plan.");
   if (target === 'enterprise') throw badRequest('Enterprise is set up with our team. Email hello@fortiswatchdog.com and we will be in touch the same day.', 'ENTERPRISE_SALES');
   if (!isPlanId(target)) throw badRequest('Unknown plan.');
   const sub = await loadSubscription(org.id);
-  const live = sub && (sub.status === 'active' || sub.status === 'past_due') ? sub : null;
+  const live = liveOnly(sub);
   const trial = !live && org.plan !== 'free' && (await loadGrant(org.id))?.kind === 'trial';
   if (!live && org.plan !== 'free' && !trial) throw conflict('Your plan was set up with Fortis directly. Email hello@fortiswatchdog.com to change it.', 'PLAN_MANAGED');
 
@@ -268,7 +323,7 @@ export async function changePlan(org: { id: string; plan: string }, actor: Actor
   }
 
   const plan = target as PaidPlan;
-  if (!live) return startPayment(org.id, actor, plan, 'checkout', priceFor(plan), actor.email);
+  if (!live) return startPayment(org.id, actor, plan, await quote(org.id, null, plan, typed));
 
   if (plan === live.plan) {
     if (live.cancelAtPeriodEnd || live.nextPlan) {
@@ -278,7 +333,7 @@ export async function changePlan(org: { id: string; plan: string }, actor: Actor
       });
       return { action: 'resumed', plan };
     }
-    if (live.status === 'past_due') return startPayment(org.id, actor, plan, 'renewal', priceFor(plan), live.billingEmail);
+    if (live.status === 'past_due') return startPayment(org.id, actor, plan, await quote(org.id, live, plan, typed));
     throw conflict(`This workspace is already on ${PLANS[plan].name}.`, 'SAME_PLAN');
   }
 
@@ -290,11 +345,7 @@ export async function changePlan(org: { id: string; plan: string }, actor: Actor
     return { action: 'scheduled', plan, effectiveAt: live.currentPeriodEnd };
   }
 
-  // Upgrade: credit for the unused part of a paid month; an unpaid month earns no credit.
-  if (live.status === 'active' && (live.plan === 'core' || live.plan === 'plus')) {
-    return startPayment(org.id, actor, plan, 'upgrade', upgradePrice(live.plan, plan, live.currentPeriodStart, live.paidThrough ?? live.currentPeriodEnd), live.billingEmail);
-  }
-  return startPayment(org.id, actor, plan, 'checkout', priceFor(plan), live.billingEmail);
+  return startPayment(org.id, actor, plan, await quote(org.id, live, plan, typed));
 }
 
 /* ---------------- settling a payment ---------------- */
@@ -346,6 +397,10 @@ export async function settle(tx0: PaystackTransaction, source: 'webhook' | 'veri
       a?.reusable && a.authorization_code && (a.channel ?? tx0.channel) === 'card'
         ? { authorization: seal(a.authorization_code), cardBrand: a.brand ?? null, cardLast4: a.last4 ?? null, cardExp: a.exp_month && a.exp_year ? `${a.exp_month}/${a.exp_year.slice(-2)}` : null }
         : {};
+    // A code already in use has one month fewer left. A new one starts counting after this payment.
+    const [code] = payment.discountId ? await tx.select({ months: discountCodes.months }).from(discountCodes).where(eq(discountCodes.id, payment.discountId)).limit(1) : [];
+    const before = code && sub && sub.status !== 'ended' && sub.discountId === payment.discountId ? sub.discountMonthsLeft : (code?.months ?? null);
+    const discount = code ? { discountId: payment.discountId, discountMonthsLeft: before === null ? null : Math.max(0, before - 1) } : payment.kind === 'checkout' ? { discountId: null, discountMonthsLeft: null } : {};
     const values = {
       plan: payment.plan,
       status: 'active',
@@ -359,6 +414,7 @@ export async function settle(tx0: PaystackTransaction, source: 'webhook' | 'veri
       lastAttemptAt: null,
       reminderSentAt: null,
       updatedAt: now,
+      ...discount,
       ...card,
     };
     const billingEmail = sub?.billingEmail ?? tx0.customer?.email ?? '';
@@ -482,9 +538,10 @@ async function runOne(sub: Sub, now: Date, report: RunReport) {
     if (r === 'pending') return void report.pending.push(orgId);
   }
 
-  const price = priceFor(plan);
+  const code = await carriedDiscount(sub);
+  const price = priceFor(plan, code);
   const reference = `${period}-${Math.floor(now.getTime() / DAY)}`;
-  const [created] = await db.insert(billingPayments).values({ orgId, reference, kind: 'renewal', plan, amountKobo: price.total, vatKobo: price.vat }).onConflictDoNothing().returning({ id: billingPayments.id });
+  const [created] = await db.insert(billingPayments).values({ orgId, reference, kind: 'renewal', plan, amountKobo: price.total, vatKobo: price.vat, ...(price.discount ? { discountId: code!.id, discountKobo: price.discount } : {}) }).onConflictDoNothing().returning({ id: billingPayments.id });
   if (!created) return;
   await db.update(billingSubscriptions).set({ lastAttemptAt: now }).where(eq(billingSubscriptions.orgId, orgId));
 
@@ -565,7 +622,7 @@ export async function notifyOwners(orgId: string, email: Email) {
 }
 
 /** The receipt for a payment, to the workspace's owners and the billing email. Sent once. */
-async function sendReceipt(reference: string) {
+export async function sendReceipt(reference: string) {
   const [p] = await db.select().from(billingPayments).where(eq(billingPayments.reference, reference)).limit(1);
   if (!p || p.status !== 'success' || p.receiptSentAt) return;
   const sub = await loadSubscription(p.orgId);
@@ -576,7 +633,7 @@ async function sendReceipt(reference: string) {
       plan: planName(p.plan),
       total: naira(p.amountKobo),
       plan_dates: `${planName(p.plan)}${p.periodStart && p.periodEnd ? `, ${day(p.periodStart)} to ${day(p.periodEnd)}` : ''}`,
-      amount: `${naira(p.amountKobo - p.vatKobo)}${p.vatKobo ? ` + VAT ${naira(p.vatKobo)} = ${naira(p.amountKobo)}` : ''}${p.channel ? ` (paid by ${p.channel.replace('_', ' ')})` : ''}`,
+      amount: `${naira(p.amountKobo - p.vatKobo)}${p.discountKobo ? `, after ${naira(p.discountKobo)} discount` : ''}${p.vatKobo ? ` + VAT ${naira(p.vatKobo)} = ${naira(p.amountKobo)}` : ''}${p.channel ? ` (paid by ${p.channel.replace('_', ' ')})` : ''}`,
       reference: p.reference,
     }),
   );

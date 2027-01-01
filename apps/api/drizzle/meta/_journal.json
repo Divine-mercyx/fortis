@@ -92,6 +92,13 @@
       "when": 1798818302910,
       "tag": "0012_account_help",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798821905980,
+      "tag": "0013_money",
+      "breakpoints": true
     }
   ]
 }

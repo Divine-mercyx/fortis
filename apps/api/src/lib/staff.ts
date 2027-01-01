@@ -17,12 +17,12 @@ import { AppError, forbidden, notFound, unauthorized } from './errors';
 export const STAFF_ROLES = ['owner', 'support', 'finance'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 export type StaffNeed = 'email' | '2fa';
-export type StaffPermission = 'view' | 'notes' | 'details' | 'plans' | 'suspend' | 'banners' | 'emails' | 'staff';
+export type StaffPermission = 'view' | 'notes' | 'details' | 'plans' | 'suspend' | 'money' | 'company' | 'banners' | 'emails' | 'staff';
 
 const CAN: Record<StaffRole, readonly StaffPermission[]> = {
-  owner: ['view', 'notes', 'details', 'plans', 'suspend', 'banners', 'emails', 'staff'],
+  owner: ['view', 'notes', 'details', 'plans', 'suspend', 'money', 'company', 'banners', 'emails', 'staff'],
   support: ['view', 'notes', 'details', 'banners'],
-  finance: ['view', 'notes', 'plans'],
+  finance: ['view', 'notes', 'plans', 'money'],
 };
 
 const SESSION_MS = 12 * 3_600_000;

@@ -7,15 +7,17 @@ import { z } from 'zod';
 import { env } from '../config/env';
 import { db } from '../db/client';
 import { billingEvents, billingPayments, organizations } from '../db/schema';
-import { changePlan, presentBilling, runDueBilling, settle, validWebhookSignature, verifyPayment, type PaystackTransaction } from '../lib/billing';
+import { changePlan, presentBilling, quoteWithCode, runDueBilling, settle, validWebhookSignature, verifyPayment, type PaystackTransaction } from '../lib/billing';
 import { notFound } from '../lib/errors';
 import { runDueGrants } from '../lib/grants';
 import { runDueNews } from '../lib/news';
+import { refreshRefundsOf, runDueRefunds } from '../lib/refunds';
 import { parse } from '../lib/validate';
 import { requireOrgRole } from '../plugins/auth';
 
 const orgParams = z.object({ orgId: z.string().uuid() });
-const changeBody = z.object({ plan: z.enum(['free', 'core', 'plus', 'enterprise']) });
+const changeBody = z.object({ plan: z.enum(['free', 'core', 'plus', 'enterprise']), code: z.string().trim().max(40).optional() });
+const quoteBody = z.object({ plan: z.enum(['core', 'plus']), code: z.string().trim().min(1).max(40) });
 const verifyBody = z.object({ reference: z.string().regex(/^[\w.=-]{6,100}$/) });
 
 async function currentPlan(orgId: string) {
@@ -43,10 +45,18 @@ export async function billingRoutes(app: FastifyInstance) {
   /** Owners choose a plan: pay for it, move to a cheaper one or Free at renewal, or undo that. */
   app.post('/v1/orgs/:orgId/billing/change', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const { orgId } = parse(orgParams, req.params);
-    const { plan } = parse(changeBody, req.body);
+    const { plan, code } = parse(changeBody, req.body);
     const { org, user } = await requireOrgRole(req, orgId, 'owner');
-    const result = await changePlan(org, { userId: user.id, email: user.email, ip: req.ip }, plan);
+    const result = await changePlan(org, { userId: user.id, email: user.email, ip: req.ip }, plan, code);
     return { ...result, billing: result.action === 'pay' ? undefined : await presentBilling(orgId, await currentPlan(orgId)) };
+  });
+
+  /** Checks a discount code and says what it makes the price. */
+  app.post('/v1/orgs/:orgId/billing/quote', { config: { rateLimit: { max: 15, timeWindow: '1 minute' } } }, async (req) => {
+    const { orgId } = parse(orgParams, req.params);
+    const { plan, code } = parse(quoteBody, req.body);
+    await requireOrgRole(req, orgId, 'owner');
+    return quoteWithCode(orgId, plan, code);
   });
 
   /** After Paystack's page sends the owner back: checks the payment and applies it if it went through. */
@@ -83,6 +93,12 @@ export async function billingRoutes(app: FastifyInstance) {
       }
       const type = event.event ?? 'unknown';
       const data = event.data;
+      // A refund moved on. What the event says is only a hint: Paystack is asked where the refund stands.
+      if (type.startsWith('refund.')) {
+        const ref = (data as { transaction_reference?: unknown } | undefined)?.transaction_reference;
+        if (typeof ref === 'string') await refreshRefundsOf(ref);
+        return { ok: true };
+      }
       if (type !== 'charge.success' || !data?.reference) return { ok: true, ignored: type };
 
       const key = `${type}:${data.id ?? data.reference}`;
@@ -105,7 +121,8 @@ export async function billingRoutes(app: FastifyInstance) {
     // Trials and agreed plans end whether or not paying online is switched on.
     const grants = await runDueGrants();
     const billing = await runDueBilling();
+    const refunds = await runDueRefunds();
     // Last, so tips and announcements never use up the day's email allowance before receipts and reminders.
-    return { ...billing, grants, news: await runDueNews() };
+    return { ...billing, grants, refunds, news: await runDueNews() };
   });
 }

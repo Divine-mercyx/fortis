@@ -3,6 +3,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -410,6 +411,26 @@ export const gateExceptions = pgTable(
  * A workspace's paid plan. One row per workspace, created by its first payment. `organizations.plan`
  * stays the source of truth for what's unlocked; this row says how long it's paid for and how it renews.
  */
+/** A code an owner types when they pay. Takes a percentage or a fixed amount off each month it covers, before VAT. */
+export const discountCodes = pgTable('discount_codes', {
+  id: id(),
+  /** Capital letters and numbers, as customers type it. */
+  code: text('code').notNull().unique(),
+  percentOff: integer('percent_off'),
+  amountOffKobo: bigint('amount_off_kobo', { mode: 'number' }),
+  /** Null: works on Core and Plus. */
+  plan: text('plan'),
+  /** How many monthly payments it lowers. Null: every one. */
+  months: integer('months'),
+  /** How many workspaces may use it. Null: no limit. */
+  maxUses: integer('max_uses'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  /** Stopped by staff. Workspaces already using it keep it. */
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
 export const billingSubscriptions = pgTable(
   'billing_subscriptions',
   {
@@ -436,6 +457,9 @@ export const billingSubscriptions = pgTable(
     failedAttempts: integer('failed_attempts').notNull().default(0),
     lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
     reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+    /** A discount code that also lowers the coming renewals. Months left is null when it never runs out. */
+    discountId: uuid('discount_id').references(() => discountCodes.id, { onDelete: 'set null' }),
+    discountMonthsLeft: integer('discount_months_left'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('billing_subscriptions_due_idx').on(t.status, t.currentPeriodEnd)],
@@ -450,11 +474,14 @@ export const billingPayments = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     reference: text('reference').notNull(),
-    /** 'checkout' (new plan, a new month starts), 'upgrade' (credit for unused days) or 'renewal'. */
+    /** 'checkout' (new plan, a new month starts), 'upgrade' (credit for unused days), 'renewal' or 'invoice' (paid by bank transfer, recorded by staff). */
     kind: text('kind').notNull(),
     plan: text('plan').notNull(),
     amountKobo: bigint('amount_kobo', { mode: 'number' }).notNull(),
     vatKobo: bigint('vat_kobo', { mode: 'number' }).notNull().default(0),
+    discountId: uuid('discount_id').references(() => discountCodes.id, { onDelete: 'set null' }),
+    /** What the code took off, before VAT. */
+    discountKobo: bigint('discount_kobo', { mode: 'number' }).notNull().default(0),
     /** 'pending', 'success', 'failed' or 'abandoned'. */
     status: text('status').notNull().default('pending'),
     channel: text('channel'),
@@ -468,6 +495,84 @@ export const billingPayments = pgTable(
   },
   (t) => [uniqueIndex('billing_payments_reference_key').on(t.reference), index('billing_payments_org_idx').on(t.orgId, t.createdAt)],
 );
+
+/**
+ * Money sent back. Written before Paystack is asked, so a lost answer never leads to a second refund: while one
+ * is 'sending' (we don't know if Paystack got it), no other can start for that payment.
+ */
+export const billingRefunds = pgTable(
+  'billing_refunds',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => billingPayments.id, { onDelete: 'cascade' }),
+    amountKobo: bigint('amount_kobo', { mode: 'number' }).notNull(),
+    vatKobo: bigint('vat_kobo', { mode: 'number' }).notNull(),
+    /** 'sending', 'pending', 'processing', 'needs_attention', 'processed' or 'failed'. */
+    status: text('status').notNull(),
+    /** 'paystack', or 'bank' for one staff sent themselves. */
+    method: text('method').notNull(),
+    paystackId: text('paystack_id').unique(),
+    failureReason: text('failure_reason'),
+    notify: boolean('notify').notNull().default(true),
+    emailedAt: timestamp('emailed_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('billing_refunds_payment_idx').on(t.paymentId), index('billing_refunds_status_idx').on(t.status)],
+);
+
+/** Who invoices come from and where customers send the money. One row. */
+export const companyDetails = pgTable('company_details', {
+  id: integer('id').primaryKey().default(1),
+  legalName: text('legal_name').notNull(),
+  address: text('address').notNull(),
+  taxId: text('tax_id').notNull().default(''),
+  bankName: text('bank_name').notNull(),
+  accountName: text('account_name').notNull(),
+  accountNumber: text('account_number').notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** An invoice for a company that pays by bank transfer. Never deleted or renumbered: a wrong one is cancelled. */
+export const invoices = pgTable(
+  'invoices',
+  {
+    id: id(),
+    /** 1, 2, 3…, shown as INV-0001. */
+    seq: integer('seq').notNull().unique(),
+    /** Kept when the workspace goes, because invoices are tax records. */
+    orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
+    plan: text('plan').notNull(),
+    months: integer('months').notNull(),
+    baseKobo: bigint('base_kobo', { mode: 'number' }).notNull(),
+    vatKobo: bigint('vat_kobo', { mode: 'number' }).notNull(),
+    vatPercent: doublePrecision('vat_percent').notNull(),
+    /** As they were on the day it was issued. */
+    seller: jsonb('seller').$type<InvoiceSeller>().notNull(),
+    buyer: jsonb('buyer').$type<InvoiceBuyer>().notNull(),
+    note: text('note').notNull().default(''),
+    /** 'open', 'paid' or 'void'. */
+    status: text('status').notNull().default('open'),
+    dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    periodStart: timestamp('period_start', { withTimezone: true }),
+    periodEnd: timestamp('period_end', { withTimezone: true }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('invoices_org_idx').on(t.orgId, t.createdAt), index('invoices_status_idx').on(t.status, t.dueAt)],
+);
+export type InvoiceSeller = { legalName: string; address: string; taxId: string; bankName: string; accountName: string; accountNumber: string };
+export type InvoiceBuyer = { name: string; address: string; taxId: string; email: string };
 
 /** Paystack webhook events already handled, so a redelivered event changes nothing. */
 export const billingEvents = pgTable(
