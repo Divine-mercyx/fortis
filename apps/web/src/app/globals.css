@@ -48,6 +48,11 @@
   --surface: #FFFFFF;
   --surface-2: #FBFCFD;
   --on-ink: #FFFFFF;
+  --tip-bg: #0B1B33;
+  --tip-ink: #E6EBF4;
+  --tip-line: transparent;
+  --plan-hi: var(--navy);
+  --plan-hi-line: var(--navy);
   --ink-hover: #142A4D;
   --topbar: rgba(247, 248, 250, .86);
   --docs-top: rgba(255, 255, 255, .86);
@@ -77,6 +82,8 @@
     --red: #F0685E; --red-tint: #3A1614; --amber: #E0A84A; --amber-tint: #33270F; --blue: #6C9BFF; --blue-tint: #121E3A;
     --tint-warm: #1A1A22; --tint-blue: #0F1A30; --tint-mint: #0D201D;
     --mint-line: #1C4636; --warm-line: #3A2E28; --amber-line: #5A4520; --amber-ink: #F2C46D; --blue-ink: #8FB0FF;
+    --tip-bg: #1C2A44; --tip-ink: #E6EBF4; --tip-line: #33466A;
+    --plan-hi: linear-gradient(160deg, #0F2A22, #0C1A30 70%); --plan-hi-line: #1C4636;
     --glass: rgba(17, 29, 49, .82); --glass-line: rgba(255, 255, 255, .07); --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 0 1px rgba(0, 0, 0, .25);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 14px rgba(0, 0, 0, .25);
     --shadow: 0 2px 6px rgba(0, 0, 0, .3), 0 18px 48px rgba(0, 0, 0, .4);
@@ -92,6 +99,8 @@
     --red: #F0685E; --red-tint: #3A1614; --amber: #E0A84A; --amber-tint: #33270F; --blue: #6C9BFF; --blue-tint: #121E3A;
     --tint-warm: #1A1A22; --tint-blue: #0F1A30; --tint-mint: #0D201D;
     --mint-line: #1C4636; --warm-line: #3A2E28; --amber-line: #5A4520; --amber-ink: #F2C46D; --blue-ink: #8FB0FF;
+    --tip-bg: #1C2A44; --tip-ink: #E6EBF4; --tip-line: #33466A;
+    --plan-hi: linear-gradient(160deg, #0F2A22, #0C1A30 70%); --plan-hi-line: #1C4636;
     --glass: rgba(17, 29, 49, .82); --glass-line: rgba(255, 255, 255, .07); --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 0 1px rgba(0, 0, 0, .25);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 14px rgba(0, 0, 0, .25);
     --shadow: 0 2px 6px rgba(0, 0, 0, .3), 0 18px 48px rgba(0, 0, 0, .4);
@@ -610,7 +619,7 @@ h1, h2, h3, h4 { color: var(--ink); margin: 0; font-weight: 800; letter-spacing:
    Richer dashboard: tips, posture ring, checklist, release loop, attention
    ========================================================================== */
 .infotip { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; background: var(--bg-soft); border: 1px solid var(--line-2); color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: 0; text-transform: none; cursor: help; vertical-align: 1px; }
-.infotip-pop { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%) translateY(4px); width: 240px; padding: 10px 12px; border-radius: 10px; background: var(--ink); color: #E6EBF4; font-size: 12.5px; font-weight: 500; line-height: 1.45; letter-spacing: 0; text-transform: none; text-align: left; box-shadow: var(--shadow); opacity: 0; visibility: hidden; transition: opacity .2s, transform .25s var(--ease-out), visibility .2s; z-index: 30; pointer-events: none; }
+.infotip-pop { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%) translateY(4px); width: 240px; padding: 10px 12px; border-radius: 10px; background: var(--tip-bg); color: var(--tip-ink); border: 1px solid var(--tip-line); font-size: 12.5px; font-weight: 500; line-height: 1.45; letter-spacing: 0; text-transform: none; text-align: left; box-shadow: var(--shadow); opacity: 0; visibility: hidden; transition: opacity .2s, transform .25s var(--ease-out), visibility .2s; z-index: 30; pointer-events: none; }
 .infotip:hover .infotip-pop, .infotip:focus .infotip-pop { opacity: 1; visibility: visible; transform: translateX(-50%); }
 
 .banner { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 16px 20px; border-radius: var(--radius); background: var(--tint-warm); border: 1px solid var(--warm-line); font-size: 14px; }
@@ -840,7 +849,7 @@ h1, h2, h3, h4 { color: var(--ink); margin: 0; font-weight: 800; letter-spacing:
 .report { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 30px 80px rgba(11, 27, 51, .08); padding: 48px 56px; max-width: 980px; width: 100%; margin: 0 auto; color: var(--ink); font-size: 13px; }
 .rp-cover { border-bottom: 2px solid var(--ink); padding-bottom: 24px; margin-bottom: 28px; }
 .rp-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -.01em; color: var(--green); font-size: 15px; }
-.rp-brand svg { width: 22px; height: 22px; }
+.rp-brand svg { width: 22px; height: 22px; color: var(--ink); }
 .rp-cover h2 { font-family: var(--font-display, inherit); font-size: 34px; line-height: 1.1; margin: 18px 0 6px; letter-spacing: -.02em; }
 .rp-org { font-size: 16px; font-weight: 700; color: var(--ink-2); margin: 0 0 18px; }
 .rp-meta { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; margin: 0; }
@@ -1044,7 +1053,13 @@ h1, h2, h3, h4 { color: var(--ink); margin: 0; font-weight: 800; letter-spacing:
 .bill-line.bad { background: var(--red-tint); border-color: transparent; }
 .bill-line.bad strong { color: var(--red); }
 .bill-line.warn { background: var(--amber-tint); border-color: transparent; justify-content: flex-start; }
-.plan-tile { display: flex; flex-direction: column; }
+.plan-tile { display: flex; flex-direction: column; background: var(--surface); }
+.plan-tile .v { font-size: 26px; }
+.plan-feats { list-style: none; padding: 0; margin: 12px 0 0; font-size: 13px; color: var(--ink-2); display: grid; gap: 6px; }
+.plan-tile.featured { background: var(--plan-hi); border-color: var(--plan-hi-line); }
+.plan-tile.featured .lbl { color: var(--mint); }
+.plan-tile.featured .v { color: #fff; }
+.plan-tile.featured .plan-feats { color: #D3DBEA; }
 .plan-act { margin-top: auto; padding-top: 16px; display: flex; }
 .plan-act .btn { width: 100%; justify-content: center; }
 .bill-sum { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
