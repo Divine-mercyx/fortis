@@ -56,13 +56,14 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
   });
 });
 
-export async function startSession(req: FastifyRequest, reply: FastifyReply, userId: string, opts: { ssoOrgId?: string } = {}) {
+export async function startSession(req: FastifyRequest, reply: FastifyReply, userId: string, opts: { ssoOrgId?: string; secondFactor?: boolean } = {}) {
   const { token, hash } = newSessionToken();
   // A single sign-on session is short, so someone removed in the identity provider is soon out.
   const ttl = opts.ssoOrgId ? env.SSO_SESSION_HOURS * 3_600_000 : env.SESSION_TTL_DAYS * 86_400_000;
   const expiresAt = new Date(Date.now() + ttl);
   await db.insert(sessions).values({
     ssoOrgId: opts.ssoOrgId ?? null,
+    stepUpAt: opts.secondFactor ? new Date() : null,
     userId,
     tokenHash: hash,
     ip: req.ip,

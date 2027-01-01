@@ -71,6 +71,13 @@
       "when": 1794779003303,
       "tag": "0009_target_hosts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798760508475,
+      "tag": "0010_staff_admin",
+      "breakpoints": true
     }
   ]
 }

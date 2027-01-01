@@ -37,6 +37,8 @@ const schema = z.object({
   BILLING_VAT_PERCENT: z.coerce.number().min(0).max(50).default(7.5),
   /** Days a workspace keeps its paid plan after a renewal fails, before it steps down to Free. */
   BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(30).default(7),
+  /** Emails of the Fortis staff who own the admin area, comma-separated. Each needs a confirmed email and 2FA to get in. */
+  STAFF_OWNERS: z.string().default(''),
   /** How long a single sign-on session lasts. Someone removed in the identity provider is out within this. */
   SSO_SESSION_HOURS: z.coerce.number().int().min(1).max(168).default(12),
   /** Development only: lets an identity provider on http:// or a private address (a local test IdP). */
@@ -59,6 +61,7 @@ if (raw.NODE_ENV === 'production' && !raw.RULES_SIGNING_PRIVATE_KEY) {
 export const env = {
   ...raw,
   webOrigins: raw.WEB_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean),
+  staffOwners: raw.STAFF_OWNERS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
   cookieSecure: raw.COOKIE_SECURE ? raw.COOKIE_SECURE === 'true' : raw.NODE_ENV === 'production',
   isProd: raw.NODE_ENV === 'production',
   isTest: raw.NODE_ENV === 'test',

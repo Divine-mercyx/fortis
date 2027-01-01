@@ -9,6 +9,7 @@ import { db } from '../db/client';
 import { billingEvents, billingPayments, organizations } from '../db/schema';
 import { changePlan, presentBilling, runDueBilling, settle, validWebhookSignature, verifyPayment, type PaystackTransaction } from '../lib/billing';
 import { notFound } from '../lib/errors';
+import { runDueGrants } from '../lib/grants';
 import { parse } from '../lib/validate';
 import { requireOrgRole } from '../plugins/auth';
 
@@ -100,6 +101,8 @@ export async function billingRoutes(app: FastifyInstance) {
   /** Daily, from a cron with the shared CRON_SECRET: reminders, renewals, retries and stepping down. */
   app.post('/v1/internal/billing/run-due', { config: { rateLimit: { max: 30, timeWindow: '1 hour' } } }, async (req, reply) => {
     if (!cronAllowed(req)) return reply.code(env.CRON_SECRET ? 401 : 404).send({ error: { code: 'UNAUTHORIZED', message: 'Not allowed.' } });
-    return runDueBilling();
+    // Trials and agreed plans end whether or not paying online is switched on.
+    const grants = await runDueGrants();
+    return { ...(await runDueBilling()), grants };
   });
 }

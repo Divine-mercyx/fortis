@@ -11,6 +11,15 @@ import { CodeField } from '@/components/two-factor';
 import { FormError } from '@/components/ui';
 import { api, type ApiError } from '@/lib/api';
 import { safeNext } from '@/lib/format';
+import type { Me } from '@/lib/types';
+
+/** Where to go after signing in: the page they came for, or Fortis staff's own area. */
+async function destination(next: string | null) {
+  const to = safeNext(next);
+  if (to !== '/overview') return to;
+  const me = await api<Me>('/v1/auth/me').catch(() => null);
+  return me?.staff ? '/admin' : to;
+}
 
 function LoginForm() {
   const router = useRouter();
@@ -48,7 +57,7 @@ function LoginForm() {
         setBusy(false);
         return;
       }
-      router.replace(safeNext(params.get('next')));
+      router.replace(await destination(params.get('next')));
     } catch (err) {
       const e = err as ApiError;
       // This domain signs in through its identity provider: go straight there.
@@ -70,7 +79,7 @@ function LoginForm() {
     setError(null);
     try {
       await api('/v1/auth/login/2fa', { method: 'POST', body: { challenge, code } });
-      router.replace(safeNext(params.get('next')));
+      router.replace(await destination(params.get('next')));
     } catch (err) {
       const e = err as ApiError;
       setError(e.message);
@@ -151,6 +160,7 @@ function LoginForm() {
           <input className="input" name="email" type="email" autoComplete="email" placeholder="you@company.com" required autoFocus />
         </label>
         <PasswordField name="password" label="Password" placeholder="Your password" autoComplete="current-password" />
+        <p className="auth-forgot"><Link href="/forgot">Forgot your password?</Link></p>
         <button className="btn btn-primary btn-block btn-lg" disabled={busy} type="submit">
           {busy ? <span className="spinner" /> : null}
           {busy ? 'Signing in…' : 'Sign in'}

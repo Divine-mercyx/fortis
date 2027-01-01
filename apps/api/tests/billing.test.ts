@@ -80,7 +80,7 @@ const change = (c: Client, plan: string) => c.req({ method: 'POST', url: `/v1/or
 const billing = async (c: Client) => (await c.req({ method: 'GET', url: `/v1/orgs/${c.orgId}/billing` })).json();
 const planOf = async (orgId: string) => (await pool.query('select plan from organizations where id = $1', [orgId])).rows[0].plan as string;
 const auditActions = async (orgId: string) => (await pool.query('select action from audit_log where org_id = $1 order by created_at, id', [orgId])).rows.map((r) => r.action as string);
-const emails = () => calls.filter((c) => c.url === 'https://api.resend.com/emails').map((c) => c.body);
+const emails = () => calls.filter((c) => c.url === 'https://api.resend.com/emails' && !c.body.subject.startsWith('Confirm your email')).map((c) => c.body);
 const sign = (raw: string, secret = SECRET) => createHmac('sha512', secret).update(raw).digest('hex');
 const webhook = (event: unknown, secret = SECRET) => {
   const raw = JSON.stringify(event);
