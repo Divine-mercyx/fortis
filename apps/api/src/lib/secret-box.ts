@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { env } from '../config/env';
 
@@ -35,4 +35,15 @@ export function open(sealed: string): string {
   const decipher = createDecipheriv('aes-256-gcm', key(), Buffer.from(nonce, 'base64url'));
   decipher.setAuthTag(Buffer.from(tag, 'base64url'));
   return Buffer.concat([decipher.update(Buffer.from(body, 'base64url')), decipher.final()]).toString('utf8');
+}
+
+/** A short proof that we wrote `text`, for links that must work without signing in. */
+export function sign(purpose: string, text: string): string {
+  return createHmac('sha256', key()).update(`${purpose}:${text}`).digest('base64url');
+}
+
+export function signedBy(purpose: string, text: string, proof: string): boolean {
+  const want = Buffer.from(sign(purpose, text));
+  const got = Buffer.from(proof);
+  return want.length === got.length && timingSafeEqual(want, got);
 }

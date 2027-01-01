@@ -34,6 +34,8 @@ export const users = pgTable(
     twoFactorEnabledAt: timestamp('two_factor_enabled_at', { withTimezone: true }),
     /** The time step of the last code accepted, so a code can't be used twice. */
     twoFactorLastStep: bigint('two_factor_last_step', { mode: 'number' }),
+    /** Set when they unsubscribe from news and tips. Receipts and security emails still go out. */
+    newsOptOutAt: timestamp('news_opt_out_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('users_email_key').on(sql`lower(${t.email})`)],
@@ -633,3 +635,87 @@ export const planGrants = pgTable('plan_grants', {
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
+
+/* ---------- Messages to customers ---------- */
+
+/** A strip at the top of the dashboard: planned maintenance, a problem or news. */
+export const banners = pgTable('banners', {
+  id: id(),
+  /** 'maintenance', 'problem' or 'news'. */
+  kind: text('kind').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  linkLabel: text('link_label'),
+  linkUrl: text('link_url'),
+  /** 'everyone' or a plan. */
+  audience: text('audience').notNull().default('everyone'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
+/** Staff changes to an email. What isn't here uses the wording in lib/templates. */
+export const emailTemplates = pgTable('email_templates', {
+  key: text('key').primaryKey(),
+  /** Null when only the switch was changed. */
+  subject: text('subject'),
+  body: text('body'),
+  buttonLabel: text('button_label'),
+  enabled: boolean('enabled'),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Automatic emails already sent, so nobody gets the same one twice. */
+export const emailSends = pgTable(
+  'email_sends',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    template: text('template').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** What it was about, when the same email can be right again later. */
+    ref: text('ref').notNull().default(''),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('email_sends_once_key').on(t.template, t.userId, t.ref), index('email_sends_template_idx').on(t.template, t.sentAt)],
+);
+
+/** An email written by staff and sent once to a group of customers. */
+export const announcements = pgTable('announcements', {
+  id: id(),
+  /** 'news' goes only to confirmed addresses that haven't unsubscribed. 'service' goes to everyone in the group. */
+  kind: text('kind').notNull(),
+  audience: text('audience').notNull(),
+  /** 'owners' or 'all' people in each workspace. */
+  people: text('people').notNull(),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  buttonLabel: text('button_label'),
+  buttonUrl: text('button_url'),
+  /** Why sending stopped before the end, in words for staff. */
+  error: text('error'),
+  /** One sender at a time: a later try waits until this passes. */
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdByEmail: text('created_by_email').notNull(),
+  createdAt: createdAt(),
+});
+
+export const announcementRecipients = pgTable(
+  'announcement_recipients',
+  {
+    announcementId: uuid('announcement_id')
+      .notNull()
+      .references(() => announcements.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'pending', 'sent', 'failed' or 'skipped' (unsubscribed after it was written). */
+    status: text('status').notNull().default('pending'),
+  },
+  (t) => [primaryKey({ columns: [t.announcementId, t.userId] }), index('announcement_recipients_status_idx').on(t.announcementId, t.status)],
+);

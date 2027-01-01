@@ -64,6 +64,14 @@ export function describe(a: StaffAction): string {
     case 'note.deleted': return `Deleted a note by ${say(m.author)}`;
     case 'staff.set': return `Gave ${say(m.person)} the ${say(m.role)} role`;
     case 'staff.removed': return `Removed ${say(m.person)} from staff`;
+    case 'banner.added': return `Added the banner “${say(m.title)}”`;
+    case 'banner.changed': return `Changed the banner “${say(m.title)}”`;
+    case 'banner.ended': return `Took down the banner “${say(m.title)}”`;
+    case 'email.changed': return `Changed the wording of the ${say(m.email)} email`;
+    case 'email.reset': return `Put back the original ${say(m.email)} email`;
+    case 'email.on': return `Switched on the ${say(m.email)} email`;
+    case 'email.off': return `Switched off the ${say(m.email)} email`;
+    case 'announcement.sent': return `Sent “${say(m.subject)}” to ${plural(Number(m.people), 'person', 'people')}`;
     default: return a.action;
   }
 }

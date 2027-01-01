@@ -12,6 +12,7 @@ import { day, loadGrant, loadSubscription, log, notifyOwners, planName, settings
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { sendEmail, track } from '../lib/mail';
 import { claimStepUp, isStaffUser, recordStaff, requireStaff, staffAccess, STAFF_ROLES } from '../lib/staff';
+import { notifyOwnersWith } from '../lib/templates';
 import { parse } from '../lib/validate';
 import { requireUser } from '../plugins/auth';
 import { checkSecondFactor, loadUser } from './two-factor.routes';
@@ -382,18 +383,16 @@ export async function adminRoutes(app: FastifyInstance) {
     });
     if (input.notify) {
       const name = planName(input.plan);
-      const trial = input.plan !== 'free' && input.kind === 'trial';
-      await notifyOwners(orgId, {
-        subject: trial ? `Your ${name} trial has started` : `Your workspace is now on ${name}`,
-        lines: [
-          `${org.name} is now on ${name}${endsAt ? ` until ${day(endsAt)}` : ''}.`,
-          input.plan === 'free'
-            ? `Your findings, scans and history are all kept. Choose a plan any time in Settings: ${settingsUrl()}`
-            : trial
-              ? `There's nothing to pay. To keep it after the trial, choose a plan in Settings: ${settingsUrl()}`
-              : 'Questions about your plan? Reply to hello@fortiswatchdog.com.',
-        ],
-      });
+      if (input.plan !== 'free' && input.kind === 'trial') notifyOwnersWith(orgId, 'trial_started', { plan: name, date: day(endsAt!) });
+      else {
+        await notifyOwners(orgId, {
+          subject: `Your workspace is now on ${name}`,
+          lines: [
+            `${org.name} is now on ${name}${endsAt ? ` until ${day(endsAt)}` : ''}.`,
+            input.plan === 'free' ? `Your findings, scans and history are all kept. Choose a plan any time in Settings: ${settingsUrl()}` : 'Questions about your plan? Reply to this email.',
+          ],
+        });
+      }
     }
     return detail(orgId);
   });

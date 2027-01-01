@@ -9,6 +9,7 @@ import { api, fetcher } from '@/lib/api';
 import { DOCS_URL, HELP_URL } from '@/lib/cli';
 import { initials } from '@/lib/format';
 
+import { Banners } from './banners';
 import { Alert, Book, Contrast, File, Folder, Help, Terminal, Home, Lock, LogoMark, Logout, Menu, Search, Settings, WallsMark } from './icons';
 import { CommandPalette } from './palette';
 import { useSession } from './session';
@@ -259,6 +260,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           </div>
         </header>
+        <Banners />
         <ConfirmEmail />
         <main className="content">{children}</main>
         <CommandPalette />

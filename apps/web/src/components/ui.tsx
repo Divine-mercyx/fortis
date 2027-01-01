@@ -49,12 +49,12 @@ function useEscape(onClose: () => void) {
   }, [onClose]);
 }
 
-export function Modal({ title, lead, onClose, children }: { title: string; lead?: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, lead, onClose, children, wide = false }: { title: string; lead?: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEscape(onClose);
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         {lead ? <p className="lead">{lead}</p> : null}
         {children}

@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { createPortal } from 'react-dom';
 import useSWR from 'swr';
 
-import { Clock, Home, Lock, Logout, Menu, Shield, Users, WallsMark } from '@/components/icons';
+import { Bell, Clock, Home, Lock, Logout, Menu, Shield, Users, WallsMark } from '@/components/icons';
 import { useSession } from '@/components/session';
 import { ThemeMenu } from '@/components/shell';
 import { MarkSpinner } from '@/components/status';
@@ -38,8 +38,9 @@ export const OVERVIEW_KEY = '/v1/admin/overview';
 const NAV = [
   { href: '/admin', label: 'Overview', icon: Home },
   { href: '/admin/customers', label: 'Customers', icon: Users },
+  { href: '/admin/messages', label: 'Messages', icon: Bell, need: 'banners' as const },
   { href: '/admin/activity', label: 'Activity', icon: Clock },
-  { href: '/admin/staff', label: 'Staff', icon: Shield, owner: true },
+  { href: '/admin/staff', label: 'Staff', icon: Shield, need: 'staff' as const },
 ];
 
 function CodeForm({ onDone, children }: { onDone: () => void; children: (busy: boolean) => ReactNode }) {
@@ -196,7 +197,7 @@ export function AdminFrame({ children }: { children: ReactNode }) {
     router.replace('/login');
   };
   const isOn = (href: string) => (href === '/admin' ? pathname === href : pathname.startsWith(href));
-  const nav = NAV.filter((n) => staff && (!n.owner || staff.role === 'owner'));
+  const nav = NAV.filter((n) => staff && (!n.need || staff.can.includes(n.need)));
   const current = nav.find((n) => isOn(n.href));
 
   return (

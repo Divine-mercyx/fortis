@@ -10,6 +10,7 @@ import { billingEvents, billingPayments, organizations } from '../db/schema';
 import { changePlan, presentBilling, runDueBilling, settle, validWebhookSignature, verifyPayment, type PaystackTransaction } from '../lib/billing';
 import { notFound } from '../lib/errors';
 import { runDueGrants } from '../lib/grants';
+import { runDueNews } from '../lib/news';
 import { parse } from '../lib/validate';
 import { requireOrgRole } from '../plugins/auth';
 
@@ -103,6 +104,8 @@ export async function billingRoutes(app: FastifyInstance) {
     if (!cronAllowed(req)) return reply.code(env.CRON_SECRET ? 401 : 404).send({ error: { code: 'UNAUTHORIZED', message: 'Not allowed.' } });
     // Trials and agreed plans end whether or not paying online is switched on.
     const grants = await runDueGrants();
-    return { ...(await runDueBilling()), grants };
+    const billing = await runDueBilling();
+    // Last, so tips and announcements never use up the day's email allowance before receipts and reminders.
+    return { ...billing, grants, news: await runDueNews() };
   });
 }

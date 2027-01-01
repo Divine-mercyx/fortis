@@ -117,6 +117,7 @@ The CLI package name shown in the dashboard is set in `apps/web/src/lib/cli.ts`.
 4. For alert emails, set `RESEND_API_KEY` and `ALERTS_FROM` (a sender on a domain verified in Resend). Without them alerts still go to Slack.
    The same key sends receipts, password links and email confirmations.
    To open the staff area at `/admin`, set `STAFF_OWNERS` to your own Fortis sign-in email. It opens once that email is confirmed and two-factor authentication is on; owners add other staff there.
+   Under **Messages**, staff run the dashboard banner, change the wording of automatic emails and send announcements. Welcome and tip emails start switched off. Tips and unfinished announcements go out with the daily billing job.
 5. For billing, set `PAYSTACK_SECRET_KEY` (`sk_test_…` until you go live), add the webhook URL `https://<api>/v1/billing/paystack/webhook` in Paystack (Settings → API Keys & Webhooks), and set `CRON_SECRET` on the API and the same value as the repository secret `FORTIS_CRON_SECRET` so the daily renewals job runs. Without the key, Settings says paying online isn't switched on and `scripts/set-plan.ts` still works.
 6. Set `TWO_FACTOR_KEY` to a random value of at least 32 characters (`openssl rand -base64 32`). It encrypts authenticator secrets; without it a key is derived from the rule-signing key.
 7. Start it with `pnpm --filter @fortis/api start`. Pending migrations run first; set `MIGRATE_ON_START=false` to run `pnpm db:migrate` yourself.
