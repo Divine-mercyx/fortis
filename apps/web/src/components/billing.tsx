@@ -365,15 +365,15 @@ export function PlanCards() {
       {PLAN_IDS.map((id) => {
         const p = PLANS[id];
         const isCurrent = id === current;
-        const dark = id === 'plus';
+        const featured = id === 'plus';
         const act = action(id);
         return (
-          <div key={id} className="tile plan-tile" style={{ ['--c' as string]: isCurrent ? 'var(--green)' : 'transparent', background: dark ? 'var(--navy)' : 'var(--surface)', borderColor: dark ? 'var(--navy)' : undefined }}>
-            <div className="lbl" style={{ color: dark ? 'var(--mint)' : undefined }}>{p.name}{isCurrent ? ' · current' : ''}</div>
-            <div className="v" style={{ fontSize: 26, color: dark ? '#fff' : undefined }}>
+          <div key={id} className={`tile plan-tile${featured ? ' featured' : ''}`} style={{ ['--c' as string]: isCurrent ? 'var(--green)' : 'transparent' }}>
+            <div className="lbl">{p.name}{isCurrent ? ' · current' : ''}</div>
+            <div className="v">
               {id === 'enterprise' ? `from ${naira(p.monthlyPriceKobo)}` : naira(p.monthlyPriceKobo)}
             </div>
-            <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', fontSize: 13, color: dark ? '#D3DBEA' : 'var(--ink-2)', display: 'grid', gap: 6 }}>
+            <ul className="plan-feats">
               <li>{limit(p.maxProjects)} projects · {limit(p.maxSeats)} seats</li>
               <li>{p.rulePacks.includes('fintech') ? 'Fintech rule pack' : 'Secrets, dependencies, infrastructure and mobile'}</li>
               <li>{p.dashboard ? 'Findings dashboard' : 'Results stay local'}</li>

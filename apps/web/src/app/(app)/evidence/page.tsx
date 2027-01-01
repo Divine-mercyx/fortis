@@ -6,7 +6,7 @@ import useSWR from 'swr';
 
 import { controlsFor, FRAMEWORKS, PROGRAMME_CONTROLS, type FrameworkId } from '@fortis/shared';
 
-import { File, Lock } from '@/components/icons';
+import { File, Lock, WallsMark } from '@/components/icons';
 import { Words } from '@/components/motion';
 import { useSession } from '@/components/session';
 import { Empty, SeverityPill, Skeleton } from '@/components/ui';
@@ -122,8 +122,7 @@ export default function EvidencePage() {
         <article className="report">
           <header className="rp-cover">
             <div className="rp-brand">
-              {/* Solid colours: the shared logo's gradient lives in the sidebar, which print hides. */}
-              <svg viewBox="0 0 100 115" aria-hidden="true"><path d="M50 3 L93 19 V56 C93 83 74 101 50 112 C26 101 7 83 7 56 V19 Z" fill="#0E7A55" /><path d="M30 57 L45 72 L72 43" fill="none" stroke="#fff" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <WallsMark />
               <span>Fortis</span>
             </div>
             <h2>Security evidence pack</h2>
