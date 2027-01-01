@@ -130,6 +130,18 @@ describe('choosing a plan', () => {
     expect(await auditActions(owner.orgId)).toContain('billing.checkout_started');
   });
 
+  it("shows a workspace only its own payments, never another workspace's", async () => {
+    const payer = await signup(app, 'ada@paywave.ng');
+    const other = await signup(app, 'tunde@kobo.ng');
+    await subscribe(payer, 'core');
+    expect((await billing(payer)).payments).toHaveLength(1);
+    expect((await billing(other)).payments).toEqual([]);
+    // A checkout that was opened and left: still the payer's alone.
+    await change(payer, 'plus');
+    expect((await billing(payer)).payments).toHaveLength(2);
+    expect((await billing(other)).payments).toEqual([]);
+  });
+
   it("refuses admins, Enterprise (that's a conversation) and plans Fortis set up by hand", async () => {
     const owner = await signup(app, 'ada@paywave.ng');
     const tunde = await signup(app, 'tunde@paywave.ng');
