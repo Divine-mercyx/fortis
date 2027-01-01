@@ -12,7 +12,7 @@ import { fetcher } from '@/lib/api';
 
 const ROLES = [
   { id: 'support', label: 'Support', can: 'See customers, edit details, help with sign-in, write notes, run the banner' },
-  { id: 'finance', label: 'Finance', can: 'See customers, change plans, add time, write notes' },
+  { id: 'finance', label: 'Finance', can: 'See customers, change plans, add time, refund, send invoices, make discount codes, write notes' },
   { id: 'owner', label: 'Owner', can: 'Everything, including suspending customers, emails and staff' },
 ];
 

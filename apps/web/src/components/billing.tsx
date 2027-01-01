@@ -8,17 +8,19 @@ import useSWR, { useSWRConfig } from 'swr';
 import { PLANS, PLAN_IDS, type PlanId } from '@fortis/shared';
 
 import { useSession } from '@/components/session';
-import { Modal, Skeleton, useToast } from '@/components/ui';
+import { FormError, Modal, Skeleton, useToast } from '@/components/ui';
 import { api, fetcher } from '@/lib/api';
 import { naira, paidPlan } from '@/lib/format';
 
-type Price = { base: number; vat: number; total: number; credit?: number };
+type Price = { base: number; vat: number; total: number; discount: number; credit?: number };
 type Payment = {
   reference: string;
-  kind: 'checkout' | 'upgrade' | 'renewal';
+  kind: 'checkout' | 'upgrade' | 'renewal' | 'invoice';
   plan: string;
   amountKobo: number;
   vatKobo: number;
+  discountKobo: number;
+  refundedKobo: number;
   status: 'pending' | 'success' | 'failed' | 'abandoned';
   channel: string | null;
   failureReason: string | null;
@@ -37,6 +39,9 @@ export type Billing = {
   vatPercent: number;
   graceDays: number;
   prices: Record<'core' | 'plus', Price>;
+  /** A code that lowers the coming payments. */
+  discount: { code: string; percentOff: number | null; amountOffKobo: number | null; plan: string | null; monthsLeft: number | null } | null;
+  invoices: { number: string; what: string; totalKobo: number; status: 'open' | 'paid'; dueAt: string; paidAt: string | null; url: string }[];
   subscription: null | {
     plan: string;
     status: 'active' | 'past_due' | 'ended';
@@ -176,7 +181,7 @@ export function BillingStatus() {
         <div className="bill-line">
           <span>
             Renews on <strong>{day(sub.currentPeriodEnd)}</strong>{' '}
-            {sub.card ? <>with <span style={{ whiteSpace: 'nowrap' }}>{cap(sub.card.brand)} •••• {sub.card.last4}</span></> : <>· no card saved, so we'll email a reminder to pay</>}
+            {data.discount ? <>at {kobo(data.prices[sub.plan as 'core' | 'plus'].total)} </> : null}{sub.card ? <>with <span style={{ whiteSpace: 'nowrap' }}>{cap(sub.card.brand)} •••• {sub.card.last4}</span></> : <>· no card saved, so we'll email a reminder to pay</>}
           </span>
           {isOwner ? <CancelButton billing={data} /> : null}
         </div>
@@ -246,13 +251,33 @@ function Checkout({ plan, billing, onClose, cancelLabel = 'Cancel' }: { plan: 'c
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const sub = live(billing);
-  const quote = (sub?.status === 'active' ? sub.upgradeQuotes[plan] : undefined) ?? billing.prices[plan];
+  const [typing, setTyping] = useState(false);
+  const [code, setCode] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [applied, setApplied] = useState<{ code: string; months: number | null; price: Price } | null>(null);
+  const normal = (sub?.status === 'active' ? sub.upgradeQuotes[plan] : undefined) ?? billing.prices[plan];
+  const quote = applied?.price ?? normal;
+  const carried = !applied && quote.discount ? billing.discount : null;
   const renewing = sub?.plan === plan && sub.status === 'past_due';
 
+  async function check() {
+    if (!code.trim() || checking) return;
+    setChecking(true);
+    setProblem(null);
+    try {
+      setApplied(await api<{ code: string; months: number | null; price: Price }>(`/v1/orgs/${org.id}/billing/quote`, { method: 'POST', body: { plan, code } }));
+      setTyping(false);
+    } catch (err) {
+      setProblem((err as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
   async function go() {
     setBusy(true);
     try {
-      const r = await api<ChangeResult>(`/v1/orgs/${org.id}/billing/change`, { method: 'POST', body: { plan } });
+      const r = await api<ChangeResult>(`/v1/orgs/${org.id}/billing/change`, { method: 'POST', body: { plan, ...(applied ? { code: applied.code } : {}) } });
       if (r.action === 'pay') window.location.assign(r.authorizationUrl);
     } catch (err) {
       toast((err as Error).message, true);
@@ -268,10 +293,19 @@ function Checkout({ plan, billing, onClose, cancelLabel = 'Cancel' }: { plan: 'c
     >
       <dl className="bill-sum">
         <dt>{planName(plan)}, one month</dt><dd>{kobo(PLANS[plan].monthlyPriceKobo ?? 0)}</dd>
+        {quote.discount ? <><dt>Discount, {applied?.code ?? carried?.code}</dt><dd>−{kobo(quote.discount)}</dd></> : null}
         {quote.credit ? <><dt>Unused days on {planName(sub!.plan)}</dt><dd>−{kobo(quote.credit)}</dd></> : null}
         <dt>VAT ({billing.vatPercent}%)</dt><dd>{kobo(quote.vat)}</dd>
         <dt className="total">You pay now</dt><dd className="total">{kobo(quote.total)}</dd>
       </dl>
+      {applied ? (
+        <p className="small bill-code-on">{applied.months === null ? `${applied.code} takes this off every month.` : applied.months === 1 ? `${applied.code} is for the first month. After that it's the full price.` : `${applied.code} covers ${applied.months} months. After that it's the full price.`} <button type="button" className="linkbtn" onClick={() => { setApplied(null); setCode(''); }}>Remove</button></p>
+      ) : typing ? (
+        <form className="bill-code" onSubmit={(e) => { e.preventDefault(); void check(); }}>
+          <FormError message={problem} />
+          <div><input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} aria-label="Discount code" placeholder="Discount code" maxLength={40} autoFocus autoComplete="off" spellCheck={false} /><button className="btn btn-outline" disabled={checking || !code.trim()}>{checking ? <span className="spinner" /> : null} Apply</button></div>
+        </form>
+      ) : <p className="bill-code-ask"><button type="button" className="linkbtn" onClick={() => setTyping(true)}>Have a discount code?</button></p>}
       <p className="small" style={{ margin: '14px 0 0' }}>
         You'll pay on Paystack's page by card, bank transfer, USSD or bank. A card is kept by Paystack to renew each month; with a transfer we email you before the next month is due.
       </p>
@@ -395,19 +429,51 @@ const STATUS: Record<Payment['status'], { label: string; cls: string }> = {
   failed: { label: 'Failed', cls: 'p-critical' },
   abandoned: { label: 'Not finished', cls: 'p-mute' },
 };
-const KIND: Record<Payment['kind'], string> = { checkout: 'New plan', upgrade: 'Upgrade', renewal: 'Renewal' };
+const KIND: Record<Payment['kind'], string> = { checkout: 'New plan', upgrade: 'Upgrade', renewal: 'Renewal', invoice: 'Invoice' };
 
 /** Every payment: the record behind each receipt. */
 export function PaymentHistory() {
   const { data } = useBilling();
-  if (!data?.ready || !data.payments.length) return null;
+  return (
+    <>
+      {data?.invoices.length ? <Invoices list={data.invoices} /> : null}
+      {data?.payments.length ? <Payments data={data} /> : null}
+    </>
+  );
+}
+
+function Invoices({ list }: { list: Billing['invoices'] }) {
+  return (
+    <section className="card reveal">
+      <div className="card-head"><h3>Invoices</h3><span className="small">Pay by bank transfer, with the number as the reference</span></div>
+      <ul className="list">
+        {list.map((i) => {
+          const late = i.status === 'open' && new Date(i.dueAt) < new Date();
+          return (
+            <li key={i.number} className="bill-pay">
+              <span className={`pill ${i.status === 'paid' ? 'p-ok' : late ? 'p-critical' : 'p-medium'}`}>{i.status === 'paid' ? 'Paid' : late ? 'Overdue' : 'To pay'}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <strong style={{ color: 'var(--ink)' }}>{i.number}</strong>
+                <span className="small" style={{ display: 'block' }}>{i.what}. {i.status === 'paid' ? `Paid ${day(i.paidAt!)}` : `Due ${day(i.dueAt)}`}</span>
+                <a className="linkbtn" href={i.url} target="_blank" rel="noreferrer">Open invoice</a>
+              </span>
+              <span className="meta bill-amt">{kobo(i.totalKobo)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Payments({ data }: { data: Billing }) {
   return (
     <section className="card reveal">
       <div className="card-head"><h3>Payments</h3><span className="small">Receipts are emailed to the owners</span></div>
       <ul className="list">
         {data.payments.map((p, i) => (
           <li key={p.reference} className="row-in bill-pay" style={{ ['--i' as string]: i }}>
-            <span className={`pill ${STATUS[p.status].cls}`}>{STATUS[p.status].label}</span>
+            <span className={`pill ${p.refundedKobo ? 'p-mute' : STATUS[p.status].cls}`}>{p.refundedKobo >= p.amountKobo ? 'Refunded' : p.refundedKobo ? 'Part refunded' : STATUS[p.status].label}</span>
             <span style={{ minWidth: 0 }}>
               <strong style={{ color: 'var(--ink)' }}>{planName(p.plan)} · {KIND[p.kind]}</strong>
               <span className="small" style={{ display: 'block' }}>
@@ -418,7 +484,7 @@ export function PaymentHistory() {
               </span>
               <span className="small mono" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.reference}</span>
             </span>
-            <span className="meta bill-amt">{kobo(p.amountKobo)}{p.vatKobo ? <span className="small" style={{ display: 'block' }}>incl. VAT {kobo(p.vatKobo)}</span> : null}</span>
+            <span className="meta bill-amt">{kobo(p.amountKobo)}{p.vatKobo ? <span className="small" style={{ display: 'block' }}>incl. VAT {kobo(p.vatKobo)}</span> : null}{p.refundedKobo && p.refundedKobo < p.amountKobo ? <span className="small" style={{ display: 'block' }}>{kobo(p.refundedKobo)} refunded</span> : null}</span>
           </li>
         ))}
       </ul>

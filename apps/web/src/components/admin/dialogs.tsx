@@ -15,9 +15,9 @@ type Common = { data: CustomerDetail; onClose: () => void; onSaved: (d: Customer
 
 const DAY = 86_400_000;
 /** A date input's value, in Lagos. */
-const inputDate = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+export const inputDate = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
 /** The end of that day in Lagos. */
-const endOf = (value: string) => new Date(`${value}T23:59:59+01:00`).toISOString();
+export const endOf = (value: string) => new Date(`${value}T23:59:59+01:00`).toISOString();
 
 /** A date and time input's value, in Lagos, and back. */
 export const lagosInput = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Africa/Lagos' }).slice(0, 16).replace(' ', 'T');
@@ -55,7 +55,7 @@ export function Dialog({ title, lead, save, onClose, onSubmit, children, danger 
   );
 }
 
-const Reason = ({ value, onChange, example = 'Paid by transfer, invoice 104' }: { value: string; onChange: (v: string) => void; example?: string }) => (
+export const Reason = ({ value, onChange, example = 'Paid by transfer, invoice 104' }: { value: string; onChange: (v: string) => void; example?: string }) => (
   <label className="field">
     <span>Reason</span>
     <input className="input" value={value} onChange={(e) => onChange(e.target.value)} minLength={5} maxLength={500} required placeholder={example} />
@@ -63,7 +63,7 @@ const Reason = ({ value, onChange, example = 'Paid by transfer, invoice 104' }: 
   </label>
 );
 
-const Notify = ({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) => (
+export const Notify = ({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) => (
   <label className="check-line"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />Email the workspace's owners about this</label>
 );
 
@@ -78,7 +78,7 @@ export function Seg<T extends string>({ label, value, options, onChange }: { lab
   );
 }
 
-function DateField({ label, value, onChange, from, required, hint, days = [7, 14, 30] }: { label: string; value: string; onChange: (v: string) => void; from: Date; required?: boolean; hint?: string; days?: number[] }) {
+export function DateField({ label, value, onChange, from, required, hint, days = [7, 14, 30] }: { label: string; value: string; onChange: (v: string) => void; from: Date; required?: boolean; hint?: string; days?: number[] }) {
   const min = inputDate(new Date(Math.max(Date.now(), from.getTime() + DAY)));
   return (
     <div className="field">

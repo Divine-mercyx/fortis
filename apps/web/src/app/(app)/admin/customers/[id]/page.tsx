@@ -6,6 +6,7 @@ import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 
 import { ChangePlan, EditDetails, EditPerson, Extend, HelpPerson, Reopen, Suspend } from '@/components/admin/dialogs';
+import { InvoiceActions, InvoicePill, NewInvoice, RefundPayment, RefundRow } from '@/components/admin/money';
 import { isCancelled, useSend } from '@/components/admin/frame';
 import { ActionList, away, day, money, planName, plural, shortPlan, StatePill } from '@/components/admin/parts';
 import type { AdminPayment, CustomerDetail, Member } from '@/components/admin/types';
@@ -22,7 +23,7 @@ const PAID: Record<AdminPayment['status'], { label: string; cls: string }> = {
   failed: { label: 'Failed', cls: 'p-critical' },
   abandoned: { label: 'Not finished', cls: 'p-mute' },
 };
-const KIND: Record<AdminPayment['kind'], string> = { checkout: 'New plan', upgrade: 'Upgrade', renewal: 'Renewal' };
+const KIND: Record<AdminPayment['kind'], string> = { checkout: 'New plan', upgrade: 'Upgrade', renewal: 'Renewal', invoice: 'Invoice' };
 
 /** One sentence on where the plan stands. */
 function planLine({ customer: c, subscription: s, grant: g, suspended }: CustomerDetail): string {
@@ -83,8 +84,8 @@ export default function CustomerPage() {
   const { staff } = useSession();
   const { mutate: mutateAll } = useSWRConfig();
   const { data, error, mutate } = useSWR<CustomerDetail>(`/v1/admin/customers/${id}`, fetcher, { shouldRetryOnError: false });
-  const [dialog, setDialog] = useState<'plan' | 'extend' | 'details' | 'suspend' | 'reopen' | { edit: Member } | { help: Member } | null>(null);
-  const can = (p: 'plans' | 'details' | 'suspend') => staff?.can.includes(p);
+  const [dialog, setDialog] = useState<'plan' | 'extend' | 'details' | 'suspend' | 'reopen' | 'invoice' | { refund: AdminPayment } | { edit: Member } | { help: Member } | null>(null);
+  const can = (p: 'plans' | 'details' | 'suspend' | 'money') => staff?.can.includes(p);
 
   function onSaved(d: CustomerDetail) {
     void mutate(d, { revalidate: false });
@@ -124,7 +125,7 @@ export default function CustomerPage() {
       <div className="tiles">
         <StatTile label="Plan" value={shortPlan(c.plan)} small accent="var(--green)" sub={data.suspended ? 'Paused while suspended' : c.endsAt ? `${c.autoRenews ? 'Renews' : c.state === 'past_due' ? 'Was due' : c.state === 'paying' ? 'Next payment' : 'Ends'} ${away(c.endsAt)}` : 'No end date'} />
         <StatTile label="Times paid" value={c.timesPaid} sub={c.lastPaidAt ? `Last on ${day(c.lastPaidAt)}` : 'No payment yet'} />
-        <StatTile label="Total paid" value={money(c.totalPaidKobo)} small sub="VAT included" />
+        <StatTile label="Total paid" value={money(c.totalPaidKobo)} small sub={data.refunds.some((r) => r.status !== 'failed') ? 'VAT included, less refunds' : 'VAT included'} />
         <StatTile label="Last scan" value={timeAgo(c.lastScanAt)} small sub={scans ? plural(scans, 'scan') + ' so far' : 'They may need help starting'} />
       </div>
 
@@ -138,6 +139,7 @@ export default function CustomerPage() {
                 {data.subscription ? <><dt>Current month</dt><dd>{day(data.subscription.currentPeriodStart)} to {day(data.subscription.currentPeriodEnd)}</dd></> : null}
                 {data.subscription?.paidThrough ? <><dt>Paid up to</dt><dd>{day(data.subscription.paidThrough)}, the rest is free</dd></> : null}
                 {data.subscription ? <><dt>Card</dt><dd>{data.subscription.card ? `${(data.subscription.card.brand ?? 'Card').replace(/^./, (x) => x.toUpperCase())} ending ${data.subscription.card.last4}${data.subscription.card.exp ? `, expires ${data.subscription.card.exp}` : ''}` : 'None saved'}</dd></> : null}
+                {data.discount ? <><dt>Discount</dt><dd>{data.discount.code}, {data.discount.percentOff ? `${data.discount.percentOff}%` : money(data.discount.amountOffKobo ?? 0)} off {data.discount.monthsLeft === null ? 'every month' : `the next ${plural(data.discount.monthsLeft, 'payment')}`}</dd></> : null}
                 {data.billingEmail ? <><dt>Billing email</dt><dd>{data.billingEmail}</dd></> : null}
                 <dt>Joined</dt><dd>{day(c.createdAt)}</dd>
                 <dt>Workspace ID</dt><dd className="mono">{c.slug}</dd>
@@ -156,16 +158,35 @@ export default function CustomerPage() {
                       <tr key={p.reference}>
                         <td>{day(p.paidAt ?? p.createdAt)}</td>
                         <td data-label="For"><span className="t-title">{shortPlan(p.plan)}, {KIND[p.kind].toLowerCase()}</span>{p.periodStart && p.periodEnd ? <small className="adm-sub">{day(p.periodStart)} to {day(p.periodEnd)}</small> : null}</td>
-                        <td data-label="Amount" className="num">{money(p.amountKobo)}{p.vatKobo ? <small className="adm-sub">VAT {money(p.vatKobo)}</small> : null}</td>
-                        <td data-label="Status"><span className={`pill ${PAID[p.status].cls}`}>{PAID[p.status].label}</span>{p.status === 'failed' && p.failureReason ? <small className="adm-sub wrap">{p.failureReason}</small> : p.channel ? <small className="adm-sub">{p.channel.replace('_', ' ')}</small> : null}</td>
-                        <td data-label="Reference"><CopyButton text={p.reference} label="Copy" /></td>
+                        <td data-label="Amount" className="num">{money(p.amountKobo)}{p.vatKobo ? <small className="adm-sub">VAT {money(p.vatKobo)}</small> : null}{p.discountKobo ? <small className="adm-sub">{money(p.discountKobo)} off</small> : null}</td>
+                        <td data-label="Status"><span className={`pill ${p.refundedKobo ? 'p-high' : PAID[p.status].cls}`}>{p.refundedKobo >= p.amountKobo ? 'Refunded' : p.refundedKobo ? 'Part refunded' : PAID[p.status].label}</span>{p.status === 'failed' && p.failureReason ? <small className="adm-sub wrap">{p.failureReason}</small> : p.channel ? <small className="adm-sub">{p.channel.replace('_', ' ')}</small> : null}</td>
+                        <td data-label="Reference"><span className="adm-sure"><CopyButton text={p.reference} label="Copy" />{can('money') && p.status === 'success' && p.refundedKobo < p.amountKobo ? <button className="linkbtn" onClick={() => setDialog({ refund: p })} aria-label={`Refund ${money(p.amountKobo)} from ${day(p.paidAt ?? p.createdAt)}`}>Refund</button> : null}</span></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : <p className="card-pad small" style={{ margin: 0 }}>No online payments yet.</p>}
+            ) : <p className="card-pad small" style={{ margin: 0 }}>No payments yet.</p>}
+            {data.refunds.length ? <ul className="adm-refunds" aria-label="Refunds">{data.refunds.map((r) => <RefundRow key={r.id} r={r} can={Boolean(can('money'))} onSaved={onSaved} />)}</ul> : null}
           </section>
+
+          {can('money') || data.invoices.length ? (
+            <section className="card">
+              <SectionHead title="Invoices" tip="For companies that pay by bank transfer.">{can('money') ? <button className="btn btn-outline btn-sm" onClick={() => setDialog('invoice')}>New invoice</button> : null}</SectionHead>
+              {data.invoices.length ? (
+                <ul className="list adm-invoices">
+                  {data.invoices.map((i) => (
+                    <li key={i.id}>
+                      <span className="who"><strong><a href={i.url} target="_blank" rel="noreferrer">{i.number}</a></strong><small className="adm-sub">{shortPlan(i.plan)}, {plural(i.months, 'month')}. {i.status === 'paid' ? `Paid ${day(i.paidAt!)}` : `Due ${day(i.dueAt)}`}</small></span>
+                      <span className="meta">{money(i.totalKobo)}</span>
+                      <InvoicePill i={i} />
+                      {can('money') && i.status === 'open' ? <InvoiceActions i={i} onSaved={(r) => r.customer && onSaved(r.customer)} /> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="card-pad small" style={{ margin: 0 }}>No invoices yet.</p>}
+            </section>
+          ) : null}
 
           <section className="card">
             <SectionHead title="Projects" tip="How many findings are open, never what they are. Those stay private to the customer." />
@@ -211,7 +232,7 @@ export default function CustomerPage() {
         </div>
       </div>
 
-      {dialog === 'plan' ? <ChangePlan {...common} /> : dialog === 'extend' ? <Extend {...common} /> : dialog === 'details' ? <EditDetails {...common} /> : dialog === 'suspend' ? <Suspend {...common} onSaved={(d) => { onSaved(d); window.scrollTo({ top: 0 }); }} /> : dialog === 'reopen' ? <Reopen {...common} /> : dialog && 'edit' in dialog ? <EditPerson {...common} member={dialog.edit} /> : dialog ? <HelpPerson {...common} member={dialog.help} /> : null}
+      {dialog === 'plan' ? <ChangePlan {...common} /> : dialog === 'extend' ? <Extend {...common} /> : dialog === 'details' ? <EditDetails {...common} /> : dialog === 'suspend' ? <Suspend {...common} onSaved={(d) => { onSaved(d); window.scrollTo({ top: 0 }); }} /> : dialog === 'reopen' ? <Reopen {...common} /> : dialog === 'invoice' ? <NewInvoice {...common} /> : dialog && 'refund' in dialog ? <RefundPayment {...common} payment={dialog.refund} /> : dialog && 'edit' in dialog ? <EditPerson {...common} member={dialog.edit} /> : dialog ? <HelpPerson {...common} member={dialog.help} /> : null}
     </div>
   );
 }

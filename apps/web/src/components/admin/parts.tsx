@@ -65,6 +65,14 @@ export function describe(a: StaffAction): string {
     case 'person.lost_phone': return `Sent ${say(m.person)} a link to turn off 2FA`;
     case 'customer.suspended': return 'Suspended the workspace';
     case 'customer.reopened': return `Reopened the workspace${m.to ? `, and moved the plan's end to ${day(say(m.to))}` : ''}`;
+    case 'payment.refunded': return `${m.method === 'bank' ? 'Recorded a refund of' : 'Refunded'} ${money(Number(m.amountKobo))} from ${say(m.reference)}${m.plan === 'end' ? ', and ended the plan' : m.plan === 'stop' ? ', and stopped it renewing' : ''}${m.unclear ? '. Paystack had not confirmed it yet' : ''}`;
+    case 'invoice.sent': return `Sent invoice ${say(m.number)} for ${money(Number(m.amountKobo))} to ${say(m.to)}`;
+    case 'invoice.resent': return `Sent invoice ${say(m.number)} again to ${say(m.to)}`;
+    case 'invoice.paid': return `Marked invoice ${say(m.number)} as paid. ${shortPlan(say(m.plan))} runs until ${day(say(m.until))}${m.stoppedPayments ? ', and automatic payments stopped' : ''}`;
+    case 'invoice.cancelled': return `Cancelled invoice ${say(m.number)}`;
+    case 'discount.added': return `Made the code ${say(m.code)}: ${m.percentOff ? `${m.percentOff}%` : money(Number(m.amountOffKobo))} off`;
+    case 'discount.stopped': return `Stopped the code ${say(m.code)}`;
+    case 'company.changed': { const a = m.account as { from?: string; to?: string } | undefined; return a ? `Changed the invoice bank account from ${a.from} to ${a.to}` : 'Changed the company details on invoices'; }
     case 'note.added': return 'Added a note';
     case 'note.deleted': return `Deleted a note by ${say(m.author)}`;
     case 'staff.set': return `Gave ${say(m.person)} the ${say(m.role)} role`;

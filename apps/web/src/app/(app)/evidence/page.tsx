@@ -9,6 +9,7 @@ import { controlsFor, FRAMEWORKS, PROGRAMME_CONTROLS, type FrameworkId } from '@
 import { File, Lock } from '@/components/icons';
 import { Words } from '@/components/motion';
 import { useSession } from '@/components/session';
+import { Logo } from '@/components/shell';
 import { Empty, SeverityPill, Skeleton } from '@/components/ui';
 import { ApiError, fetcher } from '@/lib/api';
 import { dateTime, STATUS_LABEL } from '@/lib/format';
@@ -121,11 +122,7 @@ export default function EvidencePage() {
       ) : (
         <article className="report">
           <header className="rp-cover">
-            <div className="rp-brand">
-              {/* Solid colours: the shared logo's gradient lives in the sidebar, which print hides. */}
-              <svg viewBox="0 0 100 115" aria-hidden="true"><path d="M50 3 L93 19 V56 C93 83 74 101 50 112 C26 101 7 83 7 56 V19 Z" fill="#0E7A55" /><path d="M30 57 L45 72 L72 43" fill="none" stroke="#fff" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              <span>Fortis</span>
-            </div>
+            <Logo />
             <h2>Security evidence pack</h2>
             <p className="rp-org">{data.organisation.name}{projectId ? ` · ${projects?.projects.find((p) => p.id === projectId)?.name ?? ''}` : ''}</p>
             <dl className="rp-meta">

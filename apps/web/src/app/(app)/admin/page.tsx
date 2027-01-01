@@ -43,7 +43,7 @@ export default function AdminOverviewPage() {
 
       <div className="tiles stagger">
         <StatTile label="Monthly income" tip="What active online plans bring in each month, before VAT. Cancelled plans, late payments, trials and plans set by Fortis aren't counted." value={money(data.monthlyKobo)} small accent="var(--green)" sub={`From ${plural(data.byState.paying, 'active plan')}`} />
-        <StatTile label="Received, 30 days" tip="Every successful online payment in the last 30 days, VAT included." value={money(data.received.totalKobo)} small accent="var(--green)" sub={compare(data.received.totalKobo, data.received.beforeKobo, money)} />
+        <StatTile label="Received, 30 days" tip="Every payment in the last 30 days, online or by invoice, VAT included and less refunds." value={money(data.received.totalKobo)} small accent="var(--green)" sub={data.received.refundedKobo ? `After ${money(data.received.refundedKobo)} refunded` : compare(data.received.totalKobo, data.received.beforeKobo, money)} />
         <StatTile label="Sign-ups, 30 days" value={<CountUp value={data.signups.now} />} accent="var(--blue)" sub={compare(data.signups.now, data.signups.before)} />
         <StatTile label="Failed, 30 days" tip="Card charges and checkouts Paystack refused in the last 30 days." value={<CountUp value={data.failedPayments} />} tone={data.failedPayments ? 'red' : undefined} accent={data.failedPayments ? 'var(--red)' : undefined} sub={data.byState.past_due ? `${plural(data.byState.past_due, 'customer')} with a payment due` : 'Nobody has a payment due'} />
       </div>

@@ -6,11 +6,14 @@ import { PLANS, PLAN_IDS, isPlanId } from '@fortis/shared';
 
 import { env } from '../config/env';
 import { db } from '../db/client';
-import { billingPayments, billingSubscriptions, customerNotes, emailTokens, loginChallenges, memberships, organizations, planGrants, sessions, staff, staffActions, users } from '../db/schema';
+import { billingPayments, billingSubscriptions, customerNotes, emailTokens, invoices, loginChallenges, memberships, organizations, planGrants, sessions, staff, staffActions, users } from '../db/schema';
 import { sendTwoFactorOff, sendVerification } from '../lib/account-email';
-import { day, loadGrant, loadSubscription, log, notifyOwners, planName, settingsUrl } from '../lib/billing';
+import { day, loadGrant, loadSubscription, log, notifyOwners, planName, refundedKobo, settingsUrl } from '../lib/billing';
+import { carriedDiscount, takeOff } from '../lib/discounts';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { staffInvoice } from '../lib/invoices';
 import { sendEmail, track } from '../lib/mail';
+import { refundsOf } from '../lib/refunds';
 import { claimStepUp, isStaffUser, recordStaff, requireStaff, staffAccess, STAFF_ROLES } from '../lib/staff';
 import { notifyOwnersWith } from '../lib/templates';
 import { parse } from '../lib/validate';
@@ -98,13 +101,14 @@ const customers = sql`(
     case when s.status in ('active', 'past_due') then s.current_period_end when o.plan <> 'free' then g.ends_at end as ends_at,
     (s.status = 'active' and s."authorization" is not null and not s.cancel_at_period_end and o.suspended_at is null) as auto_renews,
     coalesce(s.next_plan, s.plan) as billed_plan,
-    coalesce(p.times, 0)::int as times_paid, coalesce(p.total, 0)::bigint as total_paid, p.last_paid,
+    coalesce(p.times, 0)::int as times_paid, (coalesce(p.total, 0) - coalesce(r.back, 0))::bigint as total_paid, p.last_paid,
     w.name as owner_name, w.email as owner_email,
     (select max(sc.created_at) from scans sc where sc.org_id = o.id) as last_scan
   from organizations o
   left join billing_subscriptions s on s.org_id = o.id
   left join plan_grants g on g.org_id = o.id
   left join (select org_id, count(*) as times, sum(amount_kobo) as total, max(paid_at) as last_paid from billing_payments where status = 'success' group by org_id) p on p.org_id = o.id
+  left join (select org_id, sum(amount_kobo) as back from billing_refunds where status <> 'failed' group by org_id) r on r.org_id = o.id
   left join lateral (select u.name, u.email from memberships m join users u on u.id = m.user_id where m.org_id = o.id and m.role = 'owner' order by m.created_at, u.id limit 1) w on true
 ) c`;
 
@@ -154,6 +158,96 @@ async function loadPerson(orgId: string, userId: string) {
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
+/** Everything staff see on a customer's page. */
+export async function customerDetail(orgId: string) {
+  const [summary] = await rows<Raw>(sql`select * from ${customers} where c.id = ${orgId}`);
+  if (!summary) throw notFound('Customer not found.');
+  const [sub, grant, members, projects, payments, refunds, orgInvoices, notes, activity, [org]] = await Promise.all([
+    loadSubscription(orgId),
+    loadGrant(orgId),
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: memberships.role,
+        joinedAt: memberships.createdAt,
+        verified: sql<boolean>`${users.emailVerifiedAt} is not null`,
+        twoFactor: sql<boolean>`${users.twoFactorEnabledAt} is not null`,
+        staffRole: staff.role,
+        lastSeenAt: sql<string | null>`(select max(s.last_seen_at) from sessions s where s.user_id = ${users.id})`,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .leftJoin(staff, eq(staff.userId, users.id))
+      .where(eq(memberships.orgId, orgId))
+      .orderBy(sql`array_position(array['owner','admin','developer','viewer'], ${memberships.role})`, memberships.createdAt),
+    rows<{ id: string; name: string; created_at: string; last_scan: string | null; scans: number; open: number }>(sql`
+      select p.id, p.name, p.created_at,
+        (select max(created_at) from scans where project_id = p.id) as last_scan,
+        (select count(*)::int from scans where project_id = p.id) as scans,
+        (select count(*)::int from findings where project_id = p.id and status = 'open') as open
+      from projects p where p.org_id = ${orgId} order by p.created_at`),
+    db
+      .select({
+        reference: billingPayments.reference,
+        kind: billingPayments.kind,
+        plan: billingPayments.plan,
+        amountKobo: billingPayments.amountKobo,
+        vatKobo: billingPayments.vatKobo,
+        discountKobo: billingPayments.discountKobo,
+        refundedKobo,
+        status: billingPayments.status,
+        channel: billingPayments.channel,
+        failureReason: billingPayments.failureReason,
+        periodStart: billingPayments.periodStart,
+        periodEnd: billingPayments.periodEnd,
+        createdAt: billingPayments.createdAt,
+        paidAt: billingPayments.paidAt,
+        by: users.name,
+      })
+      .from(billingPayments)
+      .leftJoin(users, eq(users.id, billingPayments.createdBy))
+      .where(eq(billingPayments.orgId, orgId))
+      .orderBy(desc(billingPayments.createdAt))
+      .limit(200),
+    refundsOf(orgId),
+    db.select().from(invoices).where(eq(invoices.orgId, orgId)).orderBy(desc(invoices.seq)).limit(100),
+    db.select().from(customerNotes).where(eq(customerNotes.orgId, orgId)).orderBy(desc(customerNotes.createdAt)).limit(100),
+    db.select().from(staffActions).where(eq(staffActions.orgId, orgId)).orderBy(desc(staffActions.id)).limit(50),
+    db.select({ at: organizations.suspendedAt, note: organizations.suspendedNote }).from(organizations).where(eq(organizations.id, orgId)),
+  ]);
+  const live = sub && sub.status !== 'ended' ? sub : null;
+  const code = await carriedDiscount(sub);
+  return {
+    customer: present(summary),
+    suspended: org!.at ? { at: org!.at, note: org!.note } : null,
+    subscription: live
+      ? {
+          plan: live.plan,
+          status: live.status,
+          currentPeriodStart: live.currentPeriodStart,
+          currentPeriodEnd: live.currentPeriodEnd,
+          paidThrough: live.paidThrough,
+          cancelAtPeriodEnd: live.cancelAtPeriodEnd,
+          nextPlan: live.nextPlan,
+          graceEndsAt: live.graceEndsAt,
+          card: live.authorization ? { brand: live.cardBrand, last4: live.cardLast4, exp: live.cardExp } : null,
+        }
+      : null,
+    billingEmail: sub?.billingEmail ?? null,
+    grant: !live && summary.plan !== 'free' && grant ? { kind: grant.kind, endsAt: grant.endsAt, since: grant.createdAt } : null,
+    members: members.map(({ staffRole, ...m }) => ({ ...m, lastSeenAt: iso(m.lastSeenAt), staff: Boolean(staffRole) || env.staffOwners.includes(m.email.toLowerCase()) })),
+    projects: projects.map((p) => ({ id: p.id, name: p.name, createdAt: iso(p.created_at), lastScanAt: iso(p.last_scan), scans: p.scans, openFindings: p.open })),
+    payments,
+    refunds,
+    invoices: orgInvoices.map(staffInvoice),
+    discount: code ? { code: code.code, percentOff: code.percentOff, amountOffKobo: code.amountOffKobo, monthsLeft: sub!.discountMonthsLeft } : null,
+    notes: notes.map((n) => ({ id: n.id, body: n.body, author: n.authorName, authorId: n.authorId, createdAt: n.createdAt })),
+    activity: activity.map(presentAction),
+  };
+}
+
 export async function adminRoutes(app: FastifyInstance) {
   // Customer details never stay in a browser or proxy cache.
   app.addHook('onSend', async (req, reply) => {
@@ -177,12 +271,17 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/v1/admin/overview', async (req) => {
     await requireStaff(req, 'view');
     const now = Date.now();
-    const [plans, states, billed, signups, money, failed, weeks, attention] = await Promise.all([
+    const [plans, states, billed, signups, money, back, failed, weeks, attention] = await Promise.all([
       rows<{ plan: string; n: number }>(sql`select plan, count(*)::int as n from organizations group by plan`),
       rows<{ state: State; n: number }>(sql`select state, count(*)::int as n from ${customers} group by state`),
-      rows<{ plan: string; n: number }>(sql`select billed_plan as plan, count(*)::int as n from ${customers} where state = 'paying' group by billed_plan`),
+      rows<{ plan: string; discount_id: string | null; percent_off: number | null; amount_off_kobo: string | null; only: string | null }>(sql`
+        select c.billed_plan as plan, d.id as discount_id, d.percent_off, d.amount_off_kobo, d.plan as only
+        from ${customers} join billing_subscriptions s on s.org_id = c.id
+        left join discount_codes d on d.id = s.discount_id and coalesce(s.discount_months_left, 1) > 0
+        where c.state = 'paying'`),
       rows<{ now: number; before: number }>(sql`select count(*) filter (where created_at > now() - interval '30 days')::int as now, count(*) filter (where created_at between now() - interval '60 days' and now() - interval '30 days')::int as before from organizations`),
       rows<{ total: string; vat: string; n: number; before: string }>(sql`select coalesce(sum(amount_kobo) filter (where paid_at > now() - interval '30 days'), 0) as total, coalesce(sum(vat_kobo) filter (where paid_at > now() - interval '30 days'), 0) as vat, count(*) filter (where paid_at > now() - interval '30 days')::int as n, coalesce(sum(amount_kobo) filter (where paid_at between now() - interval '60 days' and now() - interval '30 days'), 0) as before from billing_payments where status = 'success'`),
+      rows<{ now: string; before: string }>(sql`select coalesce(sum(amount_kobo) filter (where created_at > now() - interval '30 days'), 0) as now, coalesce(sum(amount_kobo) filter (where created_at between now() - interval '60 days' and now() - interval '30 days'), 0) as before from billing_refunds where status <> 'failed'`),
       rows<{ n: number }>(sql`select count(*)::int as n from billing_payments where status = 'failed' and created_at > now() - interval '30 days'`),
       rows<{ week: string; n: number }>(sql`
         select to_char(w, 'YYYY-MM-DD') as week, count(o.id)::int as n
@@ -198,9 +297,13 @@ export async function adminRoutes(app: FastifyInstance) {
       byPlan: Object.fromEntries(PLAN_IDS.map((p) => [p, plans.find((r) => r.plan === p)?.n ?? 0])),
       byState,
       /** What active subscriptions bring in each month, before VAT. */
-      monthlyKobo: billed.reduce((t, r) => t + (isPlanId(r.plan) ? (PLANS[r.plan].monthlyPriceKobo ?? 0) * r.n : 0), 0),
+      monthlyKobo: billed.reduce((t, r) => {
+        if (!isPlanId(r.plan)) return t;
+        const list = PLANS[r.plan].monthlyPriceKobo ?? 0;
+        return t + list - takeOff(list, r.plan, r.discount_id ? { id: r.discount_id, code: '', percentOff: r.percent_off, amountOffKobo: r.amount_off_kobo === null ? null : Number(r.amount_off_kobo), plan: r.only, months: null } : null);
+      }, 0),
       signups: signups[0]!,
-      received: { totalKobo: Number(money[0]!.total), vatKobo: Number(money[0]!.vat), payments: money[0]!.n, beforeKobo: Number(money[0]!.before) },
+      received: { totalKobo: Number(money[0]!.total) - Number(back[0]!.now), refundedKobo: Number(back[0]!.now), vatKobo: Number(money[0]!.vat), payments: money[0]!.n, beforeKobo: Number(money[0]!.before) - Number(back[0]!.before) },
       failedPayments: failed[0]!.n,
       weeks,
       attention: attention.map(present),
@@ -226,90 +329,9 @@ export async function adminRoutes(app: FastifyInstance) {
     return { customers: list.map(present), total: total[0]!.n, page: f.page, pageSize: PAGE };
   });
 
-  async function detail(orgId: string) {
-    const [summary] = await rows<Raw>(sql`select * from ${customers} where c.id = ${orgId}`);
-    if (!summary) throw notFound('Customer not found.');
-    const [sub, grant, members, projects, payments, notes, activity, [org]] = await Promise.all([
-      loadSubscription(orgId),
-      loadGrant(orgId),
-      db
-        .select({
-          id: users.id,
-          name: users.name,
-          email: users.email,
-          role: memberships.role,
-          joinedAt: memberships.createdAt,
-          verified: sql<boolean>`${users.emailVerifiedAt} is not null`,
-          twoFactor: sql<boolean>`${users.twoFactorEnabledAt} is not null`,
-          staffRole: staff.role,
-          lastSeenAt: sql<string | null>`(select max(s.last_seen_at) from sessions s where s.user_id = ${users.id})`,
-        })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .leftJoin(staff, eq(staff.userId, users.id))
-        .where(eq(memberships.orgId, orgId))
-        .orderBy(sql`array_position(array['owner','admin','developer','viewer'], ${memberships.role})`, memberships.createdAt),
-      rows<{ id: string; name: string; created_at: string; last_scan: string | null; scans: number; open: number }>(sql`
-        select p.id, p.name, p.created_at,
-          (select max(created_at) from scans where project_id = p.id) as last_scan,
-          (select count(*)::int from scans where project_id = p.id) as scans,
-          (select count(*)::int from findings where project_id = p.id and status = 'open') as open
-        from projects p where p.org_id = ${orgId} order by p.created_at`),
-      db
-        .select({
-          reference: billingPayments.reference,
-          kind: billingPayments.kind,
-          plan: billingPayments.plan,
-          amountKobo: billingPayments.amountKobo,
-          vatKobo: billingPayments.vatKobo,
-          status: billingPayments.status,
-          channel: billingPayments.channel,
-          failureReason: billingPayments.failureReason,
-          periodStart: billingPayments.periodStart,
-          periodEnd: billingPayments.periodEnd,
-          createdAt: billingPayments.createdAt,
-          paidAt: billingPayments.paidAt,
-          by: users.name,
-        })
-        .from(billingPayments)
-        .leftJoin(users, eq(users.id, billingPayments.createdBy))
-        .where(eq(billingPayments.orgId, orgId))
-        .orderBy(desc(billingPayments.createdAt))
-        .limit(200),
-      db.select().from(customerNotes).where(eq(customerNotes.orgId, orgId)).orderBy(desc(customerNotes.createdAt)).limit(100),
-      db.select().from(staffActions).where(eq(staffActions.orgId, orgId)).orderBy(desc(staffActions.id)).limit(50),
-      db.select({ at: organizations.suspendedAt, note: organizations.suspendedNote }).from(organizations).where(eq(organizations.id, orgId)),
-    ]);
-    const live = sub && sub.status !== 'ended' ? sub : null;
-    return {
-      customer: present(summary),
-      suspended: org!.at ? { at: org!.at, note: org!.note } : null,
-      subscription: live
-        ? {
-            plan: live.plan,
-            status: live.status,
-            currentPeriodStart: live.currentPeriodStart,
-            currentPeriodEnd: live.currentPeriodEnd,
-            paidThrough: live.paidThrough,
-            cancelAtPeriodEnd: live.cancelAtPeriodEnd,
-            nextPlan: live.nextPlan,
-            graceEndsAt: live.graceEndsAt,
-            card: live.authorization ? { brand: live.cardBrand, last4: live.cardLast4, exp: live.cardExp } : null,
-          }
-        : null,
-      billingEmail: sub?.billingEmail ?? null,
-      grant: !live && summary.plan !== 'free' && grant ? { kind: grant.kind, endsAt: grant.endsAt, since: grant.createdAt } : null,
-      members: members.map(({ staffRole, ...m }) => ({ ...m, lastSeenAt: iso(m.lastSeenAt), staff: Boolean(staffRole) || env.staffOwners.includes(m.email.toLowerCase()) })),
-      projects: projects.map((p) => ({ id: p.id, name: p.name, createdAt: iso(p.created_at), lastScanAt: iso(p.last_scan), scans: p.scans, openFindings: p.open })),
-      payments,
-      notes: notes.map((n) => ({ id: n.id, body: n.body, author: n.authorName, authorId: n.authorId, createdAt: n.createdAt })),
-      activity: activity.map(presentAction),
-    };
-  }
-
   app.get('/v1/admin/customers/:orgId', async (req) => {
     await requireStaff(req, 'view');
-    return detail(parse(orgParams, req.params).orgId);
+    return customerDetail(parse(orgParams, req.params).orgId);
   });
 
   app.patch('/v1/admin/customers/:orgId', async (req) => {
@@ -333,7 +355,7 @@ export async function adminRoutes(app: FastifyInstance) {
       if (meta.billingEmail) await tx.update(billingSubscriptions).set({ billingEmail: input.billingEmail!, updatedAt: new Date() }).where(eq(billingSubscriptions.orgId, orgId));
       await recordStaff(tx, req, { action: 'customer.details', org: { id: orgId, name: input.name ?? org.name }, reason: input.reason, meta });
     });
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   /**
@@ -374,7 +396,7 @@ export async function adminRoutes(app: FastifyInstance) {
       );
       track(sendVerification({ id: userId, email: newEmail, name: input.name ?? person.name }));
     }
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   /** Signs someone out on every device, such as after a lost laptop. Project keys keep working. */
@@ -390,7 +412,7 @@ export async function adminRoutes(app: FastifyInstance) {
       await log(tx, orgId, 'member.signed_out', { person: person.email, by: 'fortis' });
       await recordStaff(tx, req, { action: 'person.signed_out', org, reason: input.reason, meta: { person: person.email, devices: gone.length } });
     });
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   /**
@@ -416,7 +438,7 @@ export async function adminRoutes(app: FastifyInstance) {
       await log(tx, orgId, 'member.two_factor_link', { person: person.email, by: 'fortis' });
       await recordStaff(tx, req, { action: 'person.lost_phone', org, reason: input.reason, meta: { person: person.email } });
     });
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   /** Closes a workspace to its people and its keys. Nothing is deleted, and nothing is charged while it lasts. */
@@ -441,7 +463,7 @@ export async function adminRoutes(app: FastifyInstance) {
         lines: [`We've suspended the ${org.name} workspace, so nobody in it can use the dashboard or its project keys for now.`, ...(input.note ? [input.note] : []), "Nothing has been deleted, and you won't be charged while it's suspended. Reply to this email to sort it out."],
       });
     }
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   app.post('/v1/admin/customers/:orgId/reopen', async (req) => {
@@ -482,7 +504,7 @@ export async function adminRoutes(app: FastifyInstance) {
         lines: [`The ${org.name} workspace is open again. Everyone in it can sign in, and its project keys work.`, ...(org.until ? [`We've added the time you missed: your ${planName(org.plan)} plan now runs until ${day(org.until)}.`] : [])],
       });
     }
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   /** Sets a plan by hand: a trial, a plan agreed directly, or back to Free. */
@@ -524,7 +546,7 @@ export async function adminRoutes(app: FastifyInstance) {
         });
       }
     }
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   /** Moves the end of a plan later, for free. A customer who pays online is charged on the new date instead. */
@@ -559,7 +581,7 @@ export async function adminRoutes(app: FastifyInstance) {
         lines: [`We've added time to your ${planName(org.plan)} plan at no cost. It now runs until ${day(input.until)}.`, `See your plan in Settings: ${settingsUrl()}`],
       });
     }
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   app.post('/v1/admin/customers/:orgId/notes', async (req) => {
@@ -571,7 +593,7 @@ export async function adminRoutes(app: FastifyInstance) {
       await tx.insert(customerNotes).values({ orgId, authorId: user.id, authorName: user.name, body });
       await recordStaff(tx, req, { action: 'note.added', org });
     });
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   app.delete('/v1/admin/customers/:orgId/notes/:noteId', async (req) => {
@@ -585,7 +607,7 @@ export async function adminRoutes(app: FastifyInstance) {
       await tx.delete(customerNotes).where(eq(customerNotes.id, noteId));
       await recordStaff(tx, req, { action: 'note.deleted', org, meta: { author: note.authorName } });
     });
-    return detail(orgId);
+    return customerDetail(orgId);
   });
 
   app.get('/v1/admin/activity', async (req) => {
