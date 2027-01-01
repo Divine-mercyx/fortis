@@ -8,6 +8,7 @@ import { pool } from './db/client';
 import { AppError } from './lib/errors';
 import { accountRoutes } from './modules/account.routes';
 import { adminRoutes } from './modules/admin.routes';
+import { messageRoutes } from './modules/messages.routes';
 import { cliRoutes } from './modules/cli.routes';
 import { authRoutes } from './modules/auth.routes';
 import { twoFactorRoutes } from './modules/two-factor.routes';
@@ -60,6 +61,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   await app.register(authRoutes);
   await app.register(accountRoutes);
   await app.register(adminRoutes);
+  await app.register(messageRoutes);
   await app.register(twoFactorRoutes);
   await app.register(alertRoutes);
   await app.register(gateRoutes);

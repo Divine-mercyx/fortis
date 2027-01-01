@@ -9,6 +9,7 @@ import { redeemToken, sendPasswordReset, sendVerification } from '../lib/account
 import { audit } from '../lib/audit';
 import { AppError, badRequest } from '../lib/errors';
 import { sendEmail, track } from '../lib/mail';
+import { sendWelcome } from '../lib/news';
 import { hashPassword } from '../lib/password';
 import { assertPasswordAllowed } from '../lib/sso';
 import { parse } from '../lib/validate';
@@ -75,6 +76,7 @@ export async function accountRoutes(app: FastifyInstance) {
           .returning({ id: users.id })
       : [];
     if (!done.length) throw linkExpired('Sign in and ask for a new one.');
+    track(sendWelcome(done[0]!.id));
     return { ok: true };
   });
 

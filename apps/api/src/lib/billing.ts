@@ -10,6 +10,7 @@ import { auditLog, billingPayments, billingSubscriptions, organizations, planGra
 import { AppError, badRequest, conflict } from './errors';
 import { mailIdle, ownerEmails, sendEmail, setMailTransport, track, type Email } from './mail';
 import { open, seal } from './secret-box';
+import { notifyOwnersWith, templateEmail } from './templates';
 
 /*
  * Paying for a plan in naira through Paystack.
@@ -421,7 +422,7 @@ async function runOne(sub: Sub, now: Date, report: RunReport) {
     if (!sub.authorization && !sub.cancelAtPeriodEnd && !sub.reminderSentAt && sub.status === 'active') {
       const [claimed] = await db.update(billingSubscriptions).set({ reminderSentAt: now }).where(and(eq(billingSubscriptions.orgId, orgId), sql`${billingSubscriptions.reminderSentAt} is null`)).returning({ orgId: billingSubscriptions.orgId });
       if (claimed) {
-        await notifyOwners(orgId, reminderEmail(sub.nextPlan ?? sub.plan, sub.currentPeriodEnd));
+        notifyOwnersWith(orgId, 'renewal_reminder', { plan: planName(sub.nextPlan ?? sub.plan), date: day(sub.currentPeriodEnd) });
         report.reminded.push(orgId);
       }
     }
@@ -459,7 +460,7 @@ async function runOne(sub: Sub, now: Date, report: RunReport) {
   if (!sub.authorization) {
     if (enteredGrace) {
       await log(db, orgId, 'billing.past_due', { plan, graceEndsAt: sub.graceEndsAt?.toISOString(), reason: 'no saved card' });
-      await notifyOwners(orgId, pastDueEmail(plan, sub.graceEndsAt!, null));
+      notifyOwnersWith(orgId, 'payment_failed', { plan: planName(plan), date: day(sub.graceEndsAt!), reason: pastDueReason(plan, null) });
     }
     report.pending.push(orgId);
     return;
@@ -519,7 +520,7 @@ async function runOne(sub: Sub, now: Date, report: RunReport) {
     await tx.update(billingSubscriptions).set({ failedAttempts: sql`${billingSubscriptions.failedAttempts} + 1`, updatedAt: now }).where(eq(billingSubscriptions.orgId, orgId));
     await log(tx, orgId, 'billing.renewal_failed', { reference, plan, amountKobo: price.total, reason, attempt: sub.failedAttempts + 1 });
   });
-  if (sub.failedAttempts === 0) await notifyOwners(orgId, pastDueEmail(plan, sub.graceEndsAt!, reason));
+  if (sub.failedAttempts === 0) notifyOwnersWith(orgId, 'payment_failed', { plan: planName(plan), date: day(sub.graceEndsAt!), reason: pastDueReason(plan, reason) });
   report.failed.push(orgId);
 }
 
@@ -538,7 +539,10 @@ async function stepDown(sub: Sub, reason: 'canceled' | 'unpaid', report: RunRepo
     return true;
   });
   if (!done) return;
-  await notifyOwners(sub.orgId, endedEmail(sub.plan, reason));
+  notifyOwnersWith(sub.orgId, 'plan_ended', {
+    plan: planName(sub.plan),
+    reason: reason === 'canceled' ? `Your ${planName(sub.plan)} plan ended as you asked.` : `We couldn't collect payment for ${planName(sub.plan)}, so the workspace has moved to Fortis Free.`,
+  });
   report.ended.push(sub.orgId);
 }
 
@@ -550,32 +554,8 @@ export const billingIdle = mailIdle;
 export const settingsUrl = () => `${env.WEB_URL.replace(/\/+$/, '')}/settings#billing`;
 export const planName = (p: string) => (isPlanId(p) ? PLANS[p].name : p);
 
-function reminderEmail(plan: string, at: Date): Email {
-  return {
-    subject: `Your ${planName(plan)} plan renews on ${day(at)}`,
-    lines: [`Your ${planName(plan)} plan is paid up to ${day(at)}.`, `There's no card saved, so pay for the next month in Settings before then (card, transfer, USSD or bank): ${settingsUrl()}`],
-  };
-}
-function pastDueEmail(plan: string, graceEndsAt: Date, reason: string | null): Email {
-  return {
-    subject: `We couldn't renew your ${planName(plan)} plan`,
-    lines: [
-      reason ? `We tried to charge your saved card and Paystack said: ${reason}` : `Your ${planName(plan)} month has ended and there's no card saved to renew it.`,
-      `Your plan stays on until ${day(graceEndsAt)}. Pay in Settings before then to keep it: ${settingsUrl()}`,
-      'After that the workspace moves to Fortis Free. Your findings and history are kept.',
-    ],
-  };
-}
-function endedEmail(plan: string, reason: 'canceled' | 'unpaid'): Email {
-  return {
-    subject: 'Your workspace is now on Fortis Free',
-    lines: [
-      reason === 'canceled' ? `Your ${planName(plan)} plan ended as you asked.` : `We couldn't collect payment for ${planName(plan)}, so the workspace has moved to Fortis Free.`,
-      'Your findings, scans and history are all kept. Paid features are off until you choose a plan again.',
-      `Choose a plan: ${settingsUrl()}`,
-    ],
-  };
-}
+const pastDueReason = (plan: string, reason: string | null) =>
+  reason ? `We tried to charge your saved card and Paystack said: ${reason}` : `Your ${planName(plan)} month has ended and there's no card saved to renew it.`;
 
 /** Sends an email to a workspace's owners, in the background. */
 export async function notifyOwners(orgId: string, email: Email) {
@@ -586,15 +566,17 @@ export async function notifyOwners(orgId: string, email: Email) {
 async function sendReceipt(reference: string) {
   const [p] = await db.select().from(billingPayments).where(eq(billingPayments.reference, reference)).limit(1);
   if (!p || p.status !== 'success' || p.receiptSentAt) return;
-  const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, p.orgId)).limit(1);
   const sub = await loadSubscription(p.orgId);
   const to = [...new Set([...(await ownerEmails(p.orgId)), ...(sub?.billingEmail ? [sub.billingEmail] : [])])];
-  const lines = [
-    `Thank you. Payment received for ${org?.name ?? 'your workspace'}.`,
-    `${planName(p.plan)}${p.periodStart && p.periodEnd ? `, ${day(p.periodStart)} to ${day(p.periodEnd)}` : ''}`,
-    `Amount: ${naira(p.amountKobo - p.vatKobo)}${p.vatKobo ? ` + VAT ${naira(p.vatKobo)} = ${naira(p.amountKobo)}` : ''}${p.channel ? ` (paid by ${p.channel.replace('_', ' ')})` : ''}`,
-    `Reference: ${p.reference}. Every payment is listed in Settings: ${settingsUrl()}`,
-  ];
-  const sent = await sendEmail(to, { subject: `Fortis receipt: ${planName(p.plan)}, ${naira(p.amountKobo)}`, lines });
+  const sent = await sendEmail(
+    to,
+    await templateEmail('receipt', p.orgId, {
+      plan: planName(p.plan),
+      total: naira(p.amountKobo),
+      plan_dates: `${planName(p.plan)}${p.periodStart && p.periodEnd ? `, ${day(p.periodStart)} to ${day(p.periodEnd)}` : ''}`,
+      amount: `${naira(p.amountKobo - p.vatKobo)}${p.vatKobo ? ` + VAT ${naira(p.vatKobo)} = ${naira(p.amountKobo)}` : ''}${p.channel ? ` (paid by ${p.channel.replace('_', ' ')})` : ''}`,
+      reference: p.reference,
+    }),
+  );
   if (sent) await db.update(billingPayments).set({ receiptSentAt: new Date() }).where(eq(billingPayments.id, p.id));
 }

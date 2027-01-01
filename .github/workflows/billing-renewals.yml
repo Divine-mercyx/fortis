@@ -35,4 +35,4 @@ jobs:
             sleep 20
           done
           out=$(curl -sS --fail-with-body --max-time 600 -X POST "$API_URL/v1/internal/billing/run-due" -H "x-fortis-cron: $CRON_SECRET")
-          echo "$out" | jq -c '{renewed: (.renewed | length), failed: (.failed | length), reminded: (.reminded | length), ended: (.ended | length), pending: (.pending | length), grantsReminded: (.grants.reminded // [] | length), grantsEnded: (.grants.ended // [] | length)}'
+          echo "$out" | jq -c '{renewed: (.renewed | length), failed: (.failed | length), reminded: (.reminded | length), ended: (.ended | length), pending: (.pending | length), grantsReminded: (.grants.reminded // [] | length), grantsEnded: (.grants.ended // [] | length), news: .news}'

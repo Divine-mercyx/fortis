@@ -11,9 +11,9 @@ import { SectionHead } from '@/components/widgets';
 import { fetcher } from '@/lib/api';
 
 const ROLES = [
-  { id: 'support', label: 'Support', can: 'See customers, edit details, write notes' },
+  { id: 'support', label: 'Support', can: 'See customers, edit details, write notes, run the banner' },
   { id: 'finance', label: 'Finance', can: 'See customers, change plans, add time, write notes' },
-  { id: 'owner', label: 'Owner', can: 'Everything, including staff' },
+  { id: 'owner', label: 'Owner', can: 'Everything, including emails and staff' },
 ];
 
 export default function StaffPage() {

@@ -2,7 +2,8 @@ import { and, eq, isNotNull, isNull, lte } from 'drizzle-orm';
 
 import { db } from '../db/client';
 import { organizations, planGrants } from '../db/schema';
-import { day, loadSubscription, log, notifyOwners, planName, settingsUrl } from './billing';
+import { day, loadSubscription, log, planName } from './billing';
+import { notifyOwnersWith } from './templates';
 
 /* Plans given by Fortis with an end date: a reminder three days before, then the workspace moves to Free. */
 
@@ -24,14 +25,7 @@ export async function runDueGrants(now = new Date()): Promise<Report> {
         if (g.reminderSentAt) continue;
         const [claimed] = await db.update(planGrants).set({ reminderSentAt: now }).where(and(eq(planGrants.orgId, g.orgId), isNull(planGrants.reminderSentAt))).returning({ orgId: planGrants.orgId });
         if (!claimed) continue;
-        const what = g.kind === 'trial' ? `Your ${planName(g.plan)} trial` : `Your ${planName(g.plan)} plan`;
-        await notifyOwners(g.orgId, {
-          subject: `${what} ends on ${day(g.endsAt!)}`,
-          lines: [
-            `${what} ends on ${day(g.endsAt!)}. After that the workspace moves to Fortis Free. Your findings and history are kept.`,
-            g.kind === 'trial' ? `To keep it, choose a plan in Settings: ${settingsUrl()}` : 'To keep it, reply to hello@fortiswatchdog.com.',
-          ],
-        });
+        notifyOwnersWith(g.orgId, g.kind === 'trial' ? 'trial_ending' : 'plan_ending', { plan: planName(g.plan), date: day(g.endsAt!) });
         report.reminded.push(g.orgId);
         continue;
       }
@@ -47,10 +41,8 @@ export async function runDueGrants(now = new Date()): Promise<Report> {
         return true;
       });
       if (!ended) continue;
-      await notifyOwners(g.orgId, {
-        subject: 'Your workspace is now on Fortis Free',
-        lines: [`Your ${planName(g.plan)} ${g.kind === 'trial' ? 'trial' : 'plan'} has ended, so the workspace is on Fortis Free. Your findings, scans and history are all kept.`, `Choose a plan any time in Settings: ${settingsUrl()}`],
-      });
+      if (g.kind === 'trial') notifyOwnersWith(g.orgId, 'trial_ended', { plan: planName(g.plan) });
+      else notifyOwnersWith(g.orgId, 'plan_ended', { plan: planName(g.plan), reason: `Your ${planName(g.plan)} plan has ended, so the workspace is on Fortis Free.` });
       report.ended.push(g.orgId);
     } catch (e) {
       console.error('plan grant run failed for', g.orgId, e instanceof Error ? e.message : e);

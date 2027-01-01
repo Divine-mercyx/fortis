@@ -19,8 +19,12 @@ const inputDate = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa
 /** The end of that day in Lagos. */
 const endOf = (value: string) => new Date(`${value}T23:59:59+01:00`).toISOString();
 
-function Dialog({ title, lead, save, onClose, onSubmit, children, danger = false, disabled = false }: {
-  title: string; lead?: string; save: string; onClose: () => void; onSubmit: () => Promise<void>; children: ReactNode; danger?: boolean; disabled?: boolean;
+/** A date and time input's value, in Lagos, and back. */
+export const lagosInput = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Africa/Lagos' }).slice(0, 16).replace(' ', 'T');
+export const lagosIso = (value: string) => { const d = new Date(`${value}:00+01:00`); return Number.isNaN(d.getTime()) ? '' : d.toISOString(); };
+
+export function Dialog({ title, lead, save, onClose, onSubmit, children, danger = false, disabled = false, wide = false }: {
+  title: string; lead?: string; save: string; onClose: () => void; onSubmit: () => Promise<void>; children: ReactNode; danger?: boolean; disabled?: boolean; wide?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +41,7 @@ function Dialog({ title, lead, save, onClose, onSubmit, children, danger = false
     }
   }
   return createPortal(
-    <Modal title={title} lead={lead} onClose={onClose}>
+    <Modal title={title} lead={lead} onClose={onClose} wide={wide}>
       <form onSubmit={submit}>
         <FormError message={error} />
         {children}
@@ -63,7 +67,7 @@ const Notify = ({ value, onChange }: { value: boolean; onChange: (v: boolean) =>
   <label className="check-line"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />Email the workspace's owners about this</label>
 );
 
-function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+export function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="field" role="radiogroup" aria-label={label}>
       <span>{label}</span>
