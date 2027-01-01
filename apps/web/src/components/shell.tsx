@@ -122,6 +122,22 @@ function ConfirmEmail() {
   );
 }
 
+/** In place of the page while Fortis has suspended the workspace. They can still switch workspace or sign out. */
+function Suspended() {
+  const { org, orgs } = useSession();
+  return (
+    <section className="card suspended" role="status">
+      <span className="suspended-mark"><Lock /></span>
+      <h1>{org.name} is suspended</h1>
+      <p>Nobody in this workspace can use the dashboard, and its project keys are switched off.</p>
+      {org.suspended!.note ? <blockquote>{org.suspended!.note}</blockquote> : null}
+      <p>Your projects, findings and history are all kept, and you aren't charged while it's suspended.</p>
+      <a className="btn btn-primary" href={`mailto:hello@fortiswatchdog.com?subject=${encodeURIComponent(`${org.name} is suspended`)}`}>Email Fortis</a>
+      {orgs.length > 1 ? <p className="small">You can switch to another workspace from the menu.</p> : null}
+    </section>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const { user, orgs, org, staff, setOrgId } = useSession();
   const pathname = usePathname();
@@ -129,7 +145,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [orgMenu, setOrgMenu] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
-  const { data: overview } = useSWR<{ open: Record<string, number> }>(`/v1/orgs/${org.id}/overview`, fetcher, { refreshInterval: 30_000 });
+  const { data: overview } = useSWR<{ open: Record<string, number> }>(org.suspended ? null : `/v1/orgs/${org.id}/overview`, fetcher, { refreshInterval: 30_000 });
   const critical = overview?.open.critical ?? 0;
 
   useEffect(() => setOpen(false), [pathname]);
@@ -249,21 +265,25 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="cur">{current?.label ?? 'Fortis'}</span>
           </div>
           <div className="right">
-            <button className="kbar" onClick={() => window.dispatchEvent(new Event('fortis:palette'))}>
+            {org.suspended ? null : <button className="kbar" onClick={() => window.dispatchEvent(new Event('fortis:palette'))}>
               <Search />
               <span>Search</span>
               <kbd>⌘K</kbd>
-            </button>
-            <span className="live">
+            </button>}
+            {org.suspended ? null : <span className="live">
               <span className="s-dot" />
               Watching every release
-            </span>
+            </span>}
           </div>
         </header>
-        <Banners />
-        <ConfirmEmail />
-        <main className="content">{children}</main>
-        <CommandPalette />
+        {org.suspended ? <main className="content"><Suspended /></main> : (
+          <>
+            <Banners />
+            <ConfirmEmail />
+            <main className="content">{children}</main>
+            <CommandPalette />
+          </>
+        )}
       </div>
     </div>
   );

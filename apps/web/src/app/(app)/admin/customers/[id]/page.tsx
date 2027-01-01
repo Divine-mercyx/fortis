@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 
-import { ChangePlan, EditDetails, EditPerson, Extend } from '@/components/admin/dialogs';
+import { ChangePlan, EditDetails, EditPerson, Extend, HelpPerson, Reopen, Suspend } from '@/components/admin/dialogs';
 import { isCancelled, useSend } from '@/components/admin/frame';
 import { ActionList, away, day, money, planName, plural, shortPlan, StatePill } from '@/components/admin/parts';
 import type { AdminPayment, CustomerDetail, Member } from '@/components/admin/types';
@@ -25,7 +25,8 @@ const PAID: Record<AdminPayment['status'], { label: string; cls: string }> = {
 const KIND: Record<AdminPayment['kind'], string> = { checkout: 'New plan', upgrade: 'Upgrade', renewal: 'Renewal' };
 
 /** One sentence on where the plan stands. */
-function planLine({ customer: c, subscription: s, grant: g }: CustomerDetail): string {
+function planLine({ customer: c, subscription: s, grant: g, suspended }: CustomerDetail): string {
+  if (suspended && c.plan !== 'free') return `Paused while suspended. Nothing is charged, and ${shortPlan(c.plan)} doesn't end until you reopen it.`;
   if (s?.status === 'past_due') return `Payment was due on ${day(s.currentPeriodEnd)}. The plan stays on until ${day(s.graceEndsAt ?? s.currentPeriodEnd)}, then they move to Free.`;
   if (s?.cancelAtPeriodEnd) return `Cancelled. ${shortPlan(s.plan)} stays on until ${day(s.currentPeriodEnd)}, then they move to Free.`;
   if (s?.nextPlan) return `Moves to ${shortPlan(s.nextPlan)} on ${day(s.currentPeriodEnd)}.`;
@@ -82,8 +83,8 @@ export default function CustomerPage() {
   const { staff } = useSession();
   const { mutate: mutateAll } = useSWRConfig();
   const { data, error, mutate } = useSWR<CustomerDetail>(`/v1/admin/customers/${id}`, fetcher, { shouldRetryOnError: false });
-  const [dialog, setDialog] = useState<'plan' | 'extend' | 'details' | Member | null>(null);
-  const can = (p: 'plans' | 'details') => staff?.can.includes(p);
+  const [dialog, setDialog] = useState<'plan' | 'extend' | 'details' | 'suspend' | 'reopen' | { edit: Member } | { help: Member } | null>(null);
+  const can = (p: 'plans' | 'details' | 'suspend') => staff?.can.includes(p);
 
   function onSaved(d: CustomerDetail) {
     void mutate(d, { revalidate: false });
@@ -113,8 +114,15 @@ export default function CustomerPage() {
         </div>
       </div>
 
+      {data.suspended ? (
+        <div className="adm-warn adm-suspended">
+          <div><strong>Suspended since {dateTime(data.suspended.at)}.</strong><p>Nobody in it can use Fortis, and nothing is charged.{data.suspended.note ? ` They see: “${data.suspended.note}”` : ''}</p></div>
+          {can('suspend') ? <button className="btn btn-outline btn-sm" onClick={() => setDialog('reopen')}>Reopen</button> : null}
+        </div>
+      ) : null}
+
       <div className="tiles">
-        <StatTile label="Plan" value={shortPlan(c.plan)} small accent="var(--green)" sub={c.endsAt ? `${c.autoRenews ? 'Renews' : c.state === 'past_due' ? 'Was due' : c.state === 'paying' ? 'Next payment' : 'Ends'} ${away(c.endsAt)}` : 'No end date'} />
+        <StatTile label="Plan" value={shortPlan(c.plan)} small accent="var(--green)" sub={data.suspended ? 'Paused while suspended' : c.endsAt ? `${c.autoRenews ? 'Renews' : c.state === 'past_due' ? 'Was due' : c.state === 'paying' ? 'Next payment' : 'Ends'} ${away(c.endsAt)}` : 'No end date'} />
         <StatTile label="Times paid" value={c.timesPaid} sub={c.lastPaidAt ? `Last on ${day(c.lastPaidAt)}` : 'No payment yet'} />
         <StatTile label="Total paid" value={money(c.totalPaidKobo)} small sub="VAT included" />
         <StatTile label="Last scan" value={timeAgo(c.lastScanAt)} small sub={scans ? plural(scans, 'scan') + ' so far' : 'They may need help starting'} />
@@ -184,7 +192,8 @@ export default function CustomerPage() {
                     <small>{m.role[0]!.toUpperCase() + m.role.slice(1)}, {m.lastSeenAt ? `seen ${timeAgo(m.lastSeenAt)}` : 'signed out'}</small>
                     <small className="flags">{m.verified ? null : <em>Email not confirmed</em>}{m.twoFactor ? <em className="ok">2FA on</em> : <em>2FA off</em>}{m.staff ? <em className="ok">Fortis staff</em> : null}</small>
                   </span>
-                  {can('details') && !m.staff ? <button className="linkbtn" onClick={() => setDialog(m)} aria-label={`Edit ${m.name}`}>Edit</button> : null}
+                  {can('details') && !m.staff ? <button className="linkbtn" onClick={() => setDialog({ edit: m })} aria-label={`Edit ${m.name}`}>Edit</button> : null}
+                  {can('details') && !m.staff ? <button className="linkbtn" onClick={() => setDialog({ help: m })} aria-label={`Help ${m.name} sign in`}>Help</button> : null}
                 </li>
               ))}
             </ul>
@@ -193,10 +202,16 @@ export default function CustomerPage() {
             <SectionHead title="What staff did" />
             {data.activity.length ? <ActionList actions={data.activity} /> : <p className="card-pad small" style={{ margin: 0 }}>No staff changes yet.</p>}
           </section>
+          {can('suspend') && !data.suspended && !data.members.some((m) => m.staff && m.role === 'owner') ? (
+            <section className="card card-pad adm-danger">
+              <p><strong>Suspend this workspace</strong><small>Stops everyone in it from using Fortis, until you reopen it.</small></p>
+              <button className="btn btn-outline btn-sm" onClick={() => setDialog('suspend')}>Suspend</button>
+            </section>
+          ) : null}
         </div>
       </div>
 
-      {dialog === 'plan' ? <ChangePlan {...common} /> : dialog === 'extend' ? <Extend {...common} /> : dialog === 'details' ? <EditDetails {...common} /> : dialog ? <EditPerson {...common} member={dialog} /> : null}
+      {dialog === 'plan' ? <ChangePlan {...common} /> : dialog === 'extend' ? <Extend {...common} /> : dialog === 'details' ? <EditDetails {...common} /> : dialog === 'suspend' ? <Suspend {...common} onSaved={(d) => { onSaved(d); window.scrollTo({ top: 0 }); }} /> : dialog === 'reopen' ? <Reopen {...common} /> : dialog && 'edit' in dialog ? <EditPerson {...common} member={dialog.edit} /> : dialog ? <HelpPerson {...common} member={dialog.help} /> : null}
     </div>
   );
 }

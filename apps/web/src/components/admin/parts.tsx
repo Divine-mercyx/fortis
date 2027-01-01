@@ -17,6 +17,7 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocal
 export const STATE: Record<CustomerState, { label: string; cls: string }> = {
   paying: { label: 'Paying', cls: 'p-ok' },
   ending: { label: 'Cancelled', cls: 'p-high' },
+  suspended: { label: 'Suspended', cls: 'p-high' },
   past_due: { label: 'Payment due', cls: 'p-critical' },
   trial: { label: 'Free trial', cls: 'p-medium' },
   agreement: { label: 'Set by Fortis', cls: 'p-mute' },
@@ -60,6 +61,10 @@ export function describe(a: StaffAction): string {
     case 'plan.extended': return `Added time to ${shortPlan(say(m.plan))}: ${day(say(m.from))} is now ${day(say(m.to))}`;
     case 'customer.details': return `Changed ${[change('name', 'the name'), change('billingEmail', 'the billing email')].filter(Boolean).join(', and ')}`;
     case 'person.details': return `Changed ${say(m.person)}: ${[change('name', 'name'), change('email', 'email')].filter(Boolean).join(', ')}`;
+    case 'person.signed_out': return `Signed ${say(m.person)} out everywhere`;
+    case 'person.lost_phone': return `Sent ${say(m.person)} a link to turn off 2FA`;
+    case 'customer.suspended': return 'Suspended the workspace';
+    case 'customer.reopened': return `Reopened the workspace${m.to ? `, and moved the plan's end to ${day(say(m.to))}` : ''}`;
     case 'note.added': return 'Added a note';
     case 'note.deleted': return `Deleted a note by ${say(m.author)}`;
     case 'staff.set': return `Gave ${say(m.person)} the ${say(m.role)} role`;

@@ -70,6 +70,12 @@ export function SessionProvider({
     return () => clearInterval(t);
   }, [down, mutate]);
 
+  useEffect(() => {
+    const sync = () => void mutate();
+    window.addEventListener('fortis:suspended', sync);
+    return () => window.removeEventListener('fortis:suspended', sync);
+  }, [mutate]);
+
   const setOrgId = useCallback((id: string) => {
     setOrgIdState(id);
     try {

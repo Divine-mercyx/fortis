@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
@@ -6,10 +6,10 @@ import { PLANS, PLAN_IDS, isPlanId } from '@fortis/shared';
 
 import { env } from '../config/env';
 import { db } from '../db/client';
-import { billingPayments, billingSubscriptions, customerNotes, emailTokens, memberships, organizations, planGrants, sessions, staff, staffActions, users } from '../db/schema';
-import { sendVerification } from '../lib/account-email';
+import { billingPayments, billingSubscriptions, customerNotes, emailTokens, loginChallenges, memberships, organizations, planGrants, sessions, staff, staffActions, users } from '../db/schema';
+import { sendTwoFactorOff, sendVerification } from '../lib/account-email';
 import { day, loadGrant, loadSubscription, log, notifyOwners, planName, settingsUrl } from '../lib/billing';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { sendEmail, track } from '../lib/mail';
 import { claimStepUp, isStaffUser, recordStaff, requireStaff, staffAccess, STAFF_ROLES } from '../lib/staff';
 import { notifyOwnersWith } from '../lib/templates';
@@ -25,7 +25,7 @@ import { checkSecondFactor, loadUser } from './two-factor.routes';
 
 const DAY = 86_400_000;
 const PAGE = 25;
-const STATES = ['paying', 'ending', 'past_due', 'trial', 'agreement', 'free'] as const;
+const STATES = ['paying', 'ending', 'past_due', 'trial', 'agreement', 'free', 'suspended'] as const;
 type State = (typeof STATES)[number];
 
 const orgParams = z.object({ orgId: z.string().uuid() });
@@ -66,6 +66,19 @@ const planBody = z
   })
   .refine((b) => b.plan === 'free' || b.kind !== 'trial' || b.endsAt, { message: 'A trial needs an end date', path: ['endsAt'] });
 const extendBody = z.object({ until: endDate, notify: z.boolean().default(true), reason });
+const suspendBody = z.object({
+  /** What the customer reads when they sign in, and in the email. */
+  note: z.string().trim().max(300).default(''),
+  notify: z.boolean().default(true),
+  reason,
+});
+const reopenBody = z.object({
+  /** Moves the end of their plan later by the time they couldn't use it. */
+  giveBack: z.boolean().default(true),
+  notify: z.boolean().default(true),
+  reason,
+});
+const reasonBody = z.object({ reason });
 const noteBody = z.object({ body: z.string().trim().min(1).max(4000) });
 const staffBody = z.object({ email: z.string().trim().toLowerCase().email().max(254), role: z.enum(STAFF_ROLES) });
 const stepUpBody = z.object({ code: z.string().trim().min(6).max(20) });
@@ -74,6 +87,7 @@ const stepUpBody = z.object({ code: z.string().trim().min(6).max(20) });
 const customers = sql`(
   select o.id, o.name, o.slug, o.plan, o.created_at,
     case
+      when o.suspended_at is not null then 'suspended'
       when s.status = 'past_due' then 'past_due'
       when s.status = 'active' and s.cancel_at_period_end then 'ending'
       when s.status = 'active' then 'paying'
@@ -82,7 +96,7 @@ const customers = sql`(
       else 'agreement'
     end as state,
     case when s.status in ('active', 'past_due') then s.current_period_end when o.plan <> 'free' then g.ends_at end as ends_at,
-    (s.status = 'active' and s."authorization" is not null and not s.cancel_at_period_end) as auto_renews,
+    (s.status = 'active' and s."authorization" is not null and not s.cancel_at_period_end and o.suspended_at is null) as auto_renews,
     coalesce(s.next_plan, s.plan) as billed_plan,
     coalesce(p.times, 0)::int as times_paid, coalesce(p.total, 0)::bigint as total_paid, p.last_paid,
     w.name as owner_name, w.email as owner_email,
@@ -125,6 +139,19 @@ async function loadOrg(orgId: string) {
   return org;
 }
 
+/** Someone in this workspace. Staff accounts are refused, so nobody on staff can get at a colleague's. */
+async function loadPerson(orgId: string, userId: string) {
+  const [person] = await db
+    .select({ id: users.id, name: users.name, email: users.email, twoFactorAt: users.twoFactorEnabledAt })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)))
+    .limit(1);
+  if (!person) throw notFound('That person is not in this workspace.');
+  if (await isStaffUser(userId)) throw forbidden("Fortis staff accounts can't be changed here.", 'STAFF_ACCOUNT');
+  return person;
+}
+
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export async function adminRoutes(app: FastifyInstance) {
@@ -163,7 +190,7 @@ export async function adminRoutes(app: FastifyInstance) {
         left join organizations o on o.created_at >= w and o.created_at < w + interval '1 week'
         group by w order by w`),
       // Late payments first, then what ends soonest and won't renew by itself.
-      rows<Raw>(sql`select * from ${customers} where state = 'past_due' or (state <> 'free' and not coalesce(auto_renews, false) and ends_at <= now() + interval '14 days') order by (state <> 'past_due'), ends_at limit 8`),
+      rows<Raw>(sql`select * from ${customers} where state = 'past_due' or (state not in ('free', 'suspended') and not coalesce(auto_renews, false) and ends_at <= now() + interval '14 days') order by (state <> 'past_due'), ends_at limit 8`),
     ]);
     const byState = Object.fromEntries(STATES.map((s) => [s, states.find((r) => r.state === s)?.n ?? 0])) as Record<State, number>;
     return {
@@ -202,7 +229,7 @@ export async function adminRoutes(app: FastifyInstance) {
   async function detail(orgId: string) {
     const [summary] = await rows<Raw>(sql`select * from ${customers} where c.id = ${orgId}`);
     if (!summary) throw notFound('Customer not found.');
-    const [sub, grant, members, projects, payments, notes, activity] = await Promise.all([
+    const [sub, grant, members, projects, payments, notes, activity, [org]] = await Promise.all([
       loadSubscription(orgId),
       loadGrant(orgId),
       db
@@ -251,10 +278,12 @@ export async function adminRoutes(app: FastifyInstance) {
         .limit(200),
       db.select().from(customerNotes).where(eq(customerNotes.orgId, orgId)).orderBy(desc(customerNotes.createdAt)).limit(100),
       db.select().from(staffActions).where(eq(staffActions.orgId, orgId)).orderBy(desc(staffActions.id)).limit(50),
+      db.select({ at: organizations.suspendedAt, note: organizations.suspendedNote }).from(organizations).where(eq(organizations.id, orgId)),
     ]);
     const live = sub && sub.status !== 'ended' ? sub : null;
     return {
       customer: present(summary),
+      suspended: org!.at ? { at: org!.at, note: org!.note } : null,
       subscription: live
         ? {
             plan: live.plan,
@@ -316,14 +345,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const input = parse(memberBody, req.body);
     await requireStaff(req, 'details', { fresh: true });
     const org = await loadOrg(orgId);
-    const [person] = await db
-      .select({ id: users.id, name: users.name, email: users.email })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)))
-      .limit(1);
-    if (!person) throw notFound('That person is not in this workspace.');
-    if (await isStaffUser(userId)) throw forbidden("Fortis staff accounts can't be changed here.", 'STAFF_ACCOUNT');
+    const person = await loadPerson(orgId, userId);
     if (input.email && env.staffOwners.includes(input.email)) throw forbidden("That address belongs to Fortis staff.", 'STAFF_ACCOUNT');
     const meta: Record<string, unknown> = {};
     if (input.name && input.name !== person.name) meta.name = { from: person.name, to: input.name };
@@ -351,6 +373,114 @@ export async function adminRoutes(app: FastifyInstance) {
         }),
       );
       track(sendVerification({ id: userId, email: newEmail, name: input.name ?? person.name }));
+    }
+    return detail(orgId);
+  });
+
+  /** Signs someone out on every device, such as after a lost laptop. Project keys keep working. */
+  app.post('/v1/admin/customers/:orgId/members/:userId/sign-out', async (req) => {
+    const { orgId, userId } = parse(memberParams, req.params);
+    const input = parse(reasonBody, req.body);
+    await requireStaff(req, 'details', { fresh: true });
+    const org = await loadOrg(orgId);
+    const person = await loadPerson(orgId, userId);
+    await db.transaction(async (tx) => {
+      const gone = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
+      await tx.delete(loginChallenges).where(eq(loginChallenges.userId, userId));
+      await log(tx, orgId, 'member.signed_out', { person: person.email, by: 'fortis' });
+      await recordStaff(tx, req, { action: 'person.signed_out', org, reason: input.reason, meta: { person: person.email, devices: gone.length } });
+    });
+    return detail(orgId);
+  });
+
+  /**
+   * For a lost phone: emails the person a link that turns off their two-factor sign-in. Nothing changes until they
+   * use it. Refused for a day after staff changed their email, so the two together can't hand over an account.
+   */
+  app.post('/v1/admin/customers/:orgId/members/:userId/lost-phone', async (req) => {
+    const { orgId, userId } = parse(memberParams, req.params);
+    const input = parse(reasonBody, req.body);
+    await requireStaff(req, 'details', { fresh: true });
+    const org = await loadOrg(orgId);
+    const person = await loadPerson(orgId, userId);
+    if (!person.twoFactorAt) throw conflict("This person doesn't have two-factor sign-in on.", 'TWO_FACTOR_OFF');
+    if (!env.RESEND_API_KEY) throw new AppError(503, 'EMAIL_OFF', "Email isn't set up yet.");
+    const [moved] = await db
+      .select({ id: staffActions.id })
+      .from(staffActions)
+      .where(and(eq(staffActions.action, 'person.details'), sql`lower(${staffActions.meta}->'email'->>'to') = ${person.email.toLowerCase()}`, gt(staffActions.createdAt, new Date(Date.now() - DAY))))
+      .limit(1);
+    if (moved) throw conflict('Their email was changed by staff in the last 24 hours. Wait a day before sending this, so the old address has time to object.', 'EMAIL_JUST_CHANGED');
+    if (!(await sendTwoFactorOff(person))) throw new AppError(429, 'TOO_MANY_EMAILS', "The email wasn't sent. If you already sent a few, try again in an hour.");
+    await db.transaction(async (tx) => {
+      await log(tx, orgId, 'member.two_factor_link', { person: person.email, by: 'fortis' });
+      await recordStaff(tx, req, { action: 'person.lost_phone', org, reason: input.reason, meta: { person: person.email } });
+    });
+    return detail(orgId);
+  });
+
+  /** Closes a workspace to its people and its keys. Nothing is deleted, and nothing is charged while it lasts. */
+  app.post('/v1/admin/customers/:orgId/suspend', async (req) => {
+    const { orgId } = parse(orgParams, req.params);
+    const input = parse(suspendBody, req.body);
+    await requireStaff(req, 'suspend', { fresh: true });
+    const owners = await db.select({ id: memberships.userId }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')));
+    for (const o of owners) if (await isStaffUser(o.id)) throw forbidden("A Fortis staff member owns this workspace, so it can't be suspended.", 'STAFF_ACCOUNT');
+    const org = await db.transaction(async (tx) => {
+      const [o] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update').limit(1);
+      if (!o) throw notFound('Customer not found.');
+      if (o.suspendedAt) throw conflict('This workspace is already suspended.', 'SUSPENDED');
+      await tx.update(organizations).set({ suspendedAt: new Date(), suspendedNote: input.note || null }).where(eq(organizations.id, orgId));
+      await log(tx, orgId, 'org.suspended', { by: 'fortis' });
+      await recordStaff(tx, req, { action: 'customer.suspended', org: o, reason: input.reason, meta: input.note ? { note: input.note } : {} });
+      return o;
+    });
+    if (input.notify) {
+      await notifyOwners(orgId, {
+        subject: `${org.name} is suspended on Fortis`,
+        lines: [`We've suspended the ${org.name} workspace, so nobody in it can use the dashboard or its project keys for now.`, ...(input.note ? [input.note] : []), "Nothing has been deleted, and you won't be charged while it's suspended. Reply to this email to sort it out."],
+      });
+    }
+    return detail(orgId);
+  });
+
+  app.post('/v1/admin/customers/:orgId/reopen', async (req) => {
+    const { orgId } = parse(orgParams, req.params);
+    const input = parse(reopenBody, req.body);
+    await requireStaff(req, 'suspend', { fresh: true });
+    const org = await db.transaction(async (tx) => {
+      const [o] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update').limit(1);
+      if (!o) throw notFound('Customer not found.');
+      if (!o.suspendedAt) throw conflict("This workspace isn't suspended.", 'NOT_SUSPENDED');
+      const since = o.suspendedAt;
+      const later = (d: Date | null) => (d && d > since ? new Date(d.getTime() + (Date.now() - since.getTime())) : d);
+      let until: Date | null = null;
+      if (input.giveBack) {
+        const sub = await loadSubscription(orgId, tx);
+        const live = sub && sub.status !== 'ended' ? sub : null;
+        const grant = live || o.plan === 'free' ? null : await loadGrant(orgId, tx);
+        if (live) {
+          const end = later(live.currentPeriodEnd)!;
+          if (end > live.currentPeriodEnd) until = end;
+          await tx
+            .update(billingSubscriptions)
+            .set({ currentPeriodEnd: end, graceEndsAt: later(live.graceEndsAt), ...(until ? { paidThrough: live.paidThrough ?? live.currentPeriodEnd, reminderSentAt: null } : {}), updatedAt: new Date() })
+            .where(eq(billingSubscriptions.orgId, orgId));
+        } else if (grant?.endsAt && grant.endsAt > since) {
+          until = later(grant.endsAt);
+          await tx.update(planGrants).set({ endsAt: until, reminderSentAt: null }).where(eq(planGrants.orgId, orgId));
+        }
+      }
+      await tx.update(organizations).set({ suspendedAt: null, suspendedNote: null }).where(eq(organizations.id, orgId));
+      await log(tx, orgId, 'org.reopened', { by: 'fortis', ...(until ? { until: until.toISOString() } : {}) });
+      await recordStaff(tx, req, { action: 'customer.reopened', org: o, reason: input.reason, meta: { since: since.toISOString(), ...(until ? { to: until.toISOString() } : {}) } });
+      return { ...o, until };
+    });
+    if (input.notify) {
+      await notifyOwners(orgId, {
+        subject: `${org.name} is open again on Fortis`,
+        lines: [`The ${org.name} workspace is open again. Everyone in it can sign in, and its project keys work.`, ...(org.until ? [`We've added the time you missed: your ${planName(org.plan)} plan now runs until ${day(org.until)}.`] : [])],
+      });
     }
     return detail(orgId);
   });

@@ -25,6 +25,8 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   }
   if (!res.ok) {
     const err = data?.error ?? {};
+    // Suspended while they had it open: the session provider reads the account again and shows why.
+    if (err.code === 'ORG_SUSPENDED') window.dispatchEvent(new Event('fortis:suspended'));
     throw new ApiError(res.status, err.code ?? 'ERROR', err.message ?? 'Something went wrong. Please try again.');
   }
   return data as T;

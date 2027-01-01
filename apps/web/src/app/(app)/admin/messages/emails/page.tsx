@@ -52,6 +52,7 @@ export default function EmailsPage() {
                     <span>{e.on ? 'On' : 'Off'}</span>
                   </label>
                 ) : <span className="muted small always">Always on</span>}
+                <Link className="linkbtn" href={`/admin/messages/emails/${e.key}`} aria-label={`Edit or test ${e.name}`}>Edit or test</Link>
               </li>
             ))}
           </ul>

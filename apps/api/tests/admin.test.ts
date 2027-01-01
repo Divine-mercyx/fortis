@@ -77,7 +77,7 @@ const orgPlan = async (id: string) => (await db.select({ plan: organizations.pla
 describe('who gets into the admin area', () => {
   const routes: [string, string][] = [
     ['GET', '/v1/admin/overview'], ['GET', '/v1/admin/customers'], ['GET', '/v1/admin/customers/:id'], ['PATCH', '/v1/admin/customers/:id'], ['PATCH', '/v1/admin/customers/:id/members/:id'],
-    ['POST', '/v1/admin/customers/:id/plan'], ['POST', '/v1/admin/customers/:id/extend'], ['POST', '/v1/admin/customers/:id/notes'], ['DELETE', '/v1/admin/customers/:id/notes/:id'],
+    ['POST', '/v1/admin/customers/:id/plan'], ['POST', '/v1/admin/customers/:id/suspend'], ['POST', '/v1/admin/customers/:id/reopen'], ['POST', '/v1/admin/customers/:id/members/:id/sign-out'], ['POST', '/v1/admin/customers/:id/members/:id/lost-phone'], ['POST', '/v1/admin/customers/:id/extend'], ['POST', '/v1/admin/customers/:id/notes'], ['DELETE', '/v1/admin/customers/:id/notes/:id'],
     ['GET', '/v1/admin/activity'], ['GET', '/v1/admin/staff'], ['PUT', '/v1/admin/staff'], ['DELETE', '/v1/admin/staff/:id'], ['POST', '/v1/admin/step-up'],
     ['GET', '/v1/admin/banners'], ['GET', '/v1/admin/emails'], ['GET', '/v1/admin/announcements'], ['DELETE', '/v1/admin/banners/:id'], ['DELETE', '/v1/admin/emails/receipt'], ['POST', '/v1/admin/announcements/:id/resume'],
   ];

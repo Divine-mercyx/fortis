@@ -395,10 +395,12 @@ type RunReport = { renewed: string[]; failed: string[]; reminded: string[]; ende
 export async function runDueBilling(now = new Date()): Promise<RunReport> {
   const report: RunReport = { renewed: [], failed: [], reminded: [], ended: [], pending: [] };
   if (!billingReady()) return report;
+  // A suspended workspace isn't charged, reminded or stepped down. Reopening it picks up from there.
+  const notSuspended = sql`not exists (select 1 from ${organizations} where ${organizations.id} = ${billingSubscriptions.orgId} and ${organizations.suspendedAt} is not null)`;
   const due = await db
     .select()
     .from(billingSubscriptions)
-    .where(and(inArray(billingSubscriptions.status, ['active', 'past_due']), lte(billingSubscriptions.currentPeriodEnd, new Date(now.getTime() + REMIND_BEFORE_MS))))
+    .where(and(notSuspended, inArray(billingSubscriptions.status, ['active', 'past_due']), lte(billingSubscriptions.currentPeriodEnd, new Date(now.getTime() + REMIND_BEFORE_MS))))
     .limit(200);
 
   for (const sub of due) {

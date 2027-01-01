@@ -220,6 +220,7 @@ export async function exposureRoutes(app: FastifyInstance) {
         and(
           ne(targets.exposureSchedule, 'off'),
           isNull(targets.pausedAt),
+          isNull(organizations.suspendedAt),
           or(isNull(targets.exposureCheckedAt), lt(targets.exposureCheckedAt, new Date(now - DUE_AFTER_MS.daily))),
         ),
       )

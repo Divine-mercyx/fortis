@@ -1,4 +1,4 @@
-export type CustomerState = 'paying' | 'ending' | 'past_due' | 'trial' | 'agreement' | 'free';
+export type CustomerState = 'paying' | 'ending' | 'past_due' | 'trial' | 'agreement' | 'free' | 'suspended';
 export type Customer = {
   id: string; name: string; slug: string; plan: string; state: CustomerState; endsAt: string | null; autoRenews: boolean;
   timesPaid: number; totalPaidKobo: number; lastPaidAt: string | null; owner: { name: string; email: string } | null; lastScanAt: string | null; createdAt: string;
@@ -22,6 +22,7 @@ export type AdminPayment = {
 };
 export type CustomerDetail = {
   customer: Customer;
+  suspended: { at: string; note: string | null } | null;
   subscription: null | {
     plan: string; status: 'active' | 'past_due'; currentPeriodStart: string; currentPeriodEnd: string; paidThrough: string | null; cancelAtPeriodEnd: boolean; nextPlan: string | null;
     graceEndsAt: string | null; card: { brand: string | null; last4: string | null; exp: string | null } | null;

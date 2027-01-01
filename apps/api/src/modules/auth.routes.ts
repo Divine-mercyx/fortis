@@ -22,12 +22,12 @@ const authRateLimit = { rateLimit: { max: env.AUTH_RATE_LIMIT_PER_MIN, timeWindo
 
 export async function listUserOrgs(userId: string) {
   const rows = await db
-    .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, plan: organizations.plan, role: memberships.role })
+    .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, plan: organizations.plan, suspendedAt: organizations.suspendedAt, suspendedNote: organizations.suspendedNote, role: memberships.role })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(eq(memberships.userId, userId))
     .orderBy(organizations.createdAt);
-  return rows.map((o) => ({ ...o, planName: isPlanId(o.plan) ? PLANS[o.plan].name : o.plan }));
+  return rows.map(({ suspendedAt, suspendedNote, ...o }) => ({ ...o, ...(suspendedAt ? { suspended: { at: suspendedAt, note: suspendedNote } } : {}), planName: isPlanId(o.plan) ? PLANS[o.plan].name : o.plan }));
 }
 
 export async function authRoutes(app: FastifyInstance) {
